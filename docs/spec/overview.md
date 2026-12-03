@@ -111,7 +111,7 @@ Token fee split: 80% cashback pool (the work), 10% treasury, 5% staking program 
 ## 10. Launch order
 
 1. **Card supplier confirmation (blocking).** Reload API, per-card limits, refund of unused balance, transaction feed, phone wallets, deposit chain and asset, fees.
-2. **Elysium contracts on testnet 99801.** Account factory, reload escrow, auto-reload module, cashback distributor, fee splitter.
+2. **Contracts on testnet (Robinhood Chain testnet 46630; Elysium testnet is not used).** Account factory, reload escrow, auto-reload module, cashback distributor, fee splitter.
 3. **Closed beta.** 100 accounts, small reload caps, manual review of every fill.
 4. **Public launch.** Cashback on, auto-reload on, statements on.
 5. **v1.1.** Second card, physical or metal card if the supplier offers one, and the Hyperliquid balance view after the HyperCore upgrade is live.

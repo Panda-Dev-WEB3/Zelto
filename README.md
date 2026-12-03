@@ -1,6 +1,8 @@
 # Zelto Neobank ($ZELT)
 
-A reloadable virtual card topped up from a USDC balance in a passkey smart account on Elysium (chain 99901, testnet 99801), with weekly USDC cashback.
+A reloadable virtual card topped up from a USDC balance in a passkey smart account on Elysium (chain 99901), with weekly USDC cashback.
+
+Testing runs on the Robinhood Chain testnet (46630), not the Elysium testnet (99801), which is too unreliable to build on.
 
 Status: building. Nothing is live.
 

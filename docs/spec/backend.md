@@ -26,7 +26,7 @@ Build spec for Zelto: a reloadable virtual card on Elysium (chain 99901) with a 
 **Stack:** Bun · Hono · tRPC v11 · Drizzle · Postgres · Redis + BullMQ · viem. Contracts in Foundry/Solidity 0.8.28, non-upgradeable except `ReloadEscrow` caps (set by multisig behind a 48 h timelock).
 
 **Elysium specifics used:**
-- Chain 99901 (testnet 99801). Gas in HYPE. About 100 ms blocks, receipt about 300 ms. A batch posts to HyperEVM about every 15 min.
+- Chain 99901. **Testnet: Robinhood Chain testnet (46630, RPC `https://rpc.testnet.chain.robinhood.com`), not Elysium testnet 99801, which is too unreliable to build on.** RIP-7212 answered a valid P-256 vector on 46630 on 3 Dec 2026; on 99901 it is still unchecked. Gas in HYPE on Elysium (ETH on the Robinhood testnet). About 100 ms blocks, receipt about 300 ms. A batch posts to HyperEVM about every 15 min.
 - Pending-transaction subscriptions do not deliver. The indexer polls `eth_getLogs` by block range, every 250 ms.
 - The sequencer orders by priority fee with no private lanes. The filler sets a small priority fee on `fill`.
 - Pimlico bundler (EntryPoint v0.6–v0.9) and paymaster (v0.6–v0.8), plus the Alchemy bundler and gas sponsorship, are listed for 99901. Use Pimlico as primary and Alchemy as fallback.
@@ -164,7 +164,7 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 
 ## 9. Testing and launch gates
 
-- Foundry unit, fuzz and invariant tests for every contract. Fork tests against 99801.
+- Foundry unit, fuzz and invariant tests for every contract. Fork tests against the Robinhood Chain testnet (46630).
 - `filler` chaos test: kill the supplier mid-reload 100 times. Each time the order must end refunded or filled, never stuck.
 - Admin-path test: no function in any deployed contract can move an open order's funds or a user's balance (scripted selector scan plus manual review).
 - A security review by an outside reviewer before mainnet. Findings go private first.
@@ -174,7 +174,7 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 
 | # | Milestone | Done when |
 |---|---|---|
-| M1 | Repo, CI, Elysium configs, RIP-7212 probe, Kernel + WebAuthn account on 99801 | Passkey account deploys and sends USDC on testnet |
+| M1 | Repo, CI, Elysium configs, RIP-7212 probe, Kernel + WebAuthn account on Robinhood testnet 46630 | Passkey account deploys and sends USDC on testnet |
 | M2 | `ReloadEscrow` + invariant tests | 100% branch coverage, invariants hold for 10k runs |
 | M3 | `FeeSplitter`, `CashbackDistributor`, `NumberRegistry`, ZELT + staking | Unit and fork tests green |
 | M4 | Indexer + Postgres schema + API auth | Events land in the DB within 1 s on testnet |
