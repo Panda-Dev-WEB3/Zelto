@@ -1,0 +1,6 @@
+# Three days, in seconds: a poisoned release is usually caught and pulled sooner than that.
+[install]
+minimumReleaseAge = 259200
+
+[test]
+pathIgnorePatterns = ["contracts/**", "reference/**", "node_modules/**"]

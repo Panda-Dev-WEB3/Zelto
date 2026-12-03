@@ -1,0 +1,27 @@
+{
+  "name": "zelto",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "scripts": {
+    "test": "bun test packages",
+    "test:local": "bun run scripts/m1-e2e.ts --local",
+    "m1:testnet": "bun run scripts/m1-e2e.ts --testnet",
+    "probe:p256": "bun run packages/chain/src/probe-cli.ts",
+    "typecheck": "tsc --noEmit -p .",
+    "lint": "biome check .",
+    "contracts:test": "cd contracts && forge test"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.2",
+    "@types/bun": "1.4.5",
+    "typescript": "7.0.2"
+  },
+  "dependencies": {
+    "@zelto/account": "workspace:*",
+    "@zelto/chain": "workspace:*",
+    "viem": "2.58.8"
+  }
+}

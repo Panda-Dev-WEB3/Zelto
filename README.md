@@ -5,10 +5,32 @@ A reloadable virtual card topped up from a USDC balance in a passkey smart accou
 Testing runs on the Robinhood Chain testnet (46630), not the Elysium testnet (99801), which is too unreliable to build on.
 
 Status: building. Nothing is live.
-
 - Product overview: [docs/spec/overview.md](docs/spec/overview.md)
 - Backend build spec and milestones M1–M10: [docs/spec/backend.md](docs/spec/backend.md)
 
 `reference/spindle-main/` (git-ignored) is the earlier Spindle codebase, kept locally for reuse of patterns: card provider adapter, indexer, Merkle epochs, keeper lock, auth.
 
 **Blocking unknown:** the card supplier's API surface (backend spec §2). No card code ships until it is answered.
+
+## Layout
+
+| Path | What |
+|---|---|
+| `packages/chain` | Chain definitions (Elysium 99901, Robinhood testnet 46630), address book of AA infrastructure, RIP-7212 probe, CREATE2 deployer |
+| `packages/account` | Passkey Kernel v3.3 account (ZeroDev WebAuthn validator 0.0.3, EntryPoint v0.7), software passkey for tests, `SelfBundler` |
+| `contracts` | Foundry. `MockUSDC` (test-only, refuses Elysium mainnet) |
+| `scripts/m1-e2e.ts` | M1 end to end: counterfactual passkey account deploys and sends USDC |
+
+## Running
+
+```sh
+bun install
+cd contracts && forge build && forge test && cd ..
+bun run test           # unit tests
+bun run probe:p256     # RIP-7212 + infra check on testnet 46630 (or pass an RPC URL)
+bun run test:local     # M1 on a local anvil carrying testnet 46630's contract code
+ZELTO_P256_FALLBACK=1 bun run test:local   # same, forcing the Solidity P-256 verifier
+bun run m1:testnet     # M1 on the real testnet; needs a funded ZELTO_TESTNET_RELAYER_KEY in .env
+```
+
+The local run does not fork: anvil cannot fork an Arbitrum Orbit chain on Cancun+ ("Excess blob gas not set"), so the script copies the testnet contracts' bytecode into a fresh anvil instead.
