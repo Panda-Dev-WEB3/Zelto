@@ -1,0 +1,13 @@
+node_modules/
+.env
+.env.*
+!.env.example
+dist/
+out/
+cache/
+broadcast/
+*.log
+# Spindle code kept locally as read-only reference; not part of the Zelto repo
+reference/
+# Private, local only: security reports, notes
+private/
