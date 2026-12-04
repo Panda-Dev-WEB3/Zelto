@@ -1,0 +1,255 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { ZELTO_EVENTS, type ZeltoContract, type ZeltoDeployment } from '@zelto/chain';
+import { accounts, cashbackClaims, cashbackEpochs, chainLogs, fees, reloadOrders, stakes } from '@zelto/db';
+import { testDb } from '@zelto/db/testing';
+import { asc } from 'drizzle-orm';
+import {
+  type Abi,
+  type AbiEvent,
+  type Address,
+  encodeAbiParameters,
+  encodeEventTopics,
+  type Hex,
+  keccak256,
+  parseUnits,
+  toHex,
+} from 'viem';
+import { Indexer } from './indexer';
+import type { LogSource, RawLog } from './source';
+
+const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address;
+const DEPLOYMENT: ZeltoDeployment = {
+  chainId: 31337,
+  startBlock: 100,
+  operator: addr(0xaa),
+  usdc: addr(0xa1),
+  zelt: addr(0xa2),
+  reloadEscrow: addr(0xe1),
+  feeSplitter: addr(0xe2),
+  cashbackDistributor: addr(0xe3),
+  zeltStaking: addr(0xe4),
+  burnRouter: addr(0xe5),
+  numberRegistry: addr(0xe6),
+};
+const ALICE = '0x00000000000000000000000000000000000A11cE' as Address;
+const BOB = '0x0000000000000000000000000000000000000B0b' as Address;
+
+/** Builds a raw log for one of our contracts' events. */
+function makeLog(
+  contract: ZeltoContract,
+  eventName: string,
+  args: Record<string, unknown>,
+): Omit<RawLog, 'blockNumber' | 'blockHash' | 'transactionHash' | 'logIndex'> {
+  const abi = ZELTO_EVENTS[contract] as Abi;
+  const ev = abi.find((x) => x.type === 'event' && x.name === eventName) as AbiEvent;
+  const topics = encodeEventTopics({ abi: [ev], eventName, args: args as never }) as [Hex, ...Hex[]];
+  const nonIndexed = ev.inputs.filter((i) => !i.indexed);
+  const data = encodeAbiParameters(nonIndexed, nonIndexed.map((i) => args[i.name as string]) as never);
+  return { address: DEPLOYMENT[contract], topics, data };
+}
+
+/** In-memory chain: blocks with hashes and logs, reorgable. */
+class FakeChain implements LogSource {
+  blocks = new Map<bigint, { hash: Hex; time: Date; logs: RawLog[] }>();
+  headNumber = 99n;
+  finalizedNumber = 0n;
+  private salt = 0;
+
+  mine(...logs: ReturnType<typeof makeLog>[]): bigint {
+    const n = ++this.headNumber;
+    const hash = keccak256(toHex(`block-${n}-${this.salt}`));
+    this.blocks.set(n, {
+      hash,
+      time: new Date(Date.UTC(2026, 11, 4) + Number(n) * 1000),
+      logs: logs.map((l, i) => ({
+        ...l,
+        blockNumber: n,
+        blockHash: hash,
+        transactionHash: keccak256(toHex(`tx-${n}-${i}-${this.salt}`)),
+        logIndex: i,
+      })),
+    });
+    return n;
+  }
+
+  /** Drops blocks >= n (a reorg); the next mine() calls rebuild them with new hashes. */
+  reorgFrom(n: bigint) {
+    for (const k of [...this.blocks.keys()]) if (k >= n) this.blocks.delete(k);
+    this.headNumber = n - 1n;
+    this.salt++;
+  }
+
+  head = async () => this.headNumber;
+  finalized = async () => this.finalizedNumber;
+  blockTime = async (n: bigint) => this.blocks.get(n)?.time ?? new Date(0);
+  logs = async (_a: Address[], from: bigint, to: bigint) => {
+    const out: RawLog[] = [];
+    for (let n = from; n <= to; n++) out.push(...(this.blocks.get(n)?.logs ?? []));
+    return out;
+  };
+}
+
+const opened = (id: bigint, account: Address, amount: string) =>
+  makeLog('reloadEscrow', 'ReloadOpened', {
+    id,
+    account,
+    cardRef: keccak256(toHex(`card-${account}`)),
+    amount: parseUnits(amount, 6),
+    fee: (parseUnits(amount, 6) * 150n + 9_999n) / 10_000n,
+    deadline: 1_796_400_000n,
+  });
+
+let db: Awaited<ReturnType<typeof testDb>>;
+let chain: FakeChain;
+let indexer: Indexer;
+
+beforeAll(async () => {
+  db = await testDb();
+});
+afterAll(async () => {
+  await db.close();
+});
+beforeEach(async () => {
+  await db.reset();
+  chain = new FakeChain();
+  indexer = new Indexer(db.db, chain, DEPLOYMENT);
+});
+
+const snapshot = async () => ({
+  logs: (
+    await db.db.select().from(chainLogs).orderBy(asc(chainLogs.blockNumber), asc(chainLogs.logIndex))
+  ).map((l) => `${l.blockNumber}:${l.logIndex}:${l.event}:${l.blockHash}`),
+  orders: (await db.db.select().from(reloadOrders).orderBy(asc(reloadOrders.id))).map(
+    (o) => `${o.id}:${o.status}:${o.amount}:${o.fee}`,
+  ),
+  fees: (await db.db.select().from(fees)).map((f) => `${f.orderId}:${f.amount}`),
+  epochs: (await db.db.select().from(cashbackEpochs)).map(
+    (e) => `${e.epoch}:${e.status}:${e.total}:${e.claimed}`,
+  ),
+  claims: (await db.db.select().from(cashbackClaims)).map((c) => `${c.epoch}:${c.account}:${c.amount}`),
+  stakes: (await db.db.select().from(stakes)).map((s) => `${s.account}:${s.amount}`),
+  numbers: (await db.db.select().from(accounts)).map((a) => `${a.address}:${a.number}`).sort(),
+});
+
+describe('indexer', () => {
+  test('reload opened then filled lands in reload_orders and fees', async () => {
+    chain.mine(opened(1n, ALICE, '100'));
+    const r1 = await indexer.poll();
+    expect(r1?.inserted).toBe(1);
+    let [o] = await db.db.select().from(reloadOrders);
+    expect(o?.status).toBe('open');
+    expect(o?.amount).toBe('100.000000');
+    expect(o?.fee).toBe('1.500000');
+
+    chain.mine(makeLog('reloadEscrow', 'ReloadFilled', { id: 1n, providerRefHash: keccak256(toHex('ref')) }));
+    await indexer.poll();
+    [o] = await db.db.select().from(reloadOrders);
+    expect(o?.status).toBe('filled');
+    const f = await db.db.select().from(fees);
+    expect(f).toEqual([expect.objectContaining({ orderId: 1n, amount: '1.500000' })]);
+  });
+
+  test('refund, numbers, cashback epochs/claims and stakes', async () => {
+    chain.mine(
+      opened(1n, ALICE, '50'),
+      makeLog('numberRegistry', 'Registered', { account: ALICE, number: 12_345_674 }),
+      makeLog('cashbackDistributor', 'EpochPosted', {
+        epoch: 7n,
+        root: keccak256(toHex('root')),
+        total: parseUnits('10', 6),
+        claimableAt: 1_796_400_000n,
+      }),
+    );
+    chain.mine(
+      makeLog('reloadEscrow', 'ReloadRefunded', { id: 1n }),
+      makeLog('cashbackDistributor', 'Claimed', { epoch: 7n, account: BOB, amount: parseUnits('4', 6) }),
+      makeLog('zeltStaking', 'Staked', {
+        account: ALICE,
+        added: parseUnits('1000', 18),
+        amount: parseUnits('1000', 18),
+        lockedUntil: 1_800_000_000n,
+      }),
+      makeLog('zeltStaking', 'Withdrawn', { account: ALICE, amount: parseUnits('250', 18) }),
+    );
+    await indexer.poll();
+    const s = await snapshot();
+    expect(s.orders).toEqual(['1:refunded:50.000000:0.750000']);
+    expect(s.numbers).toContain(`${ALICE}:12345674`);
+    expect(s.epochs).toEqual(['7:posted:10.000000:4.000000']);
+    expect(s.claims).toEqual([`7:${BOB}:4.000000`]);
+    expect(s.stakes).toEqual([`${ALICE}:750.000000000000000000`]);
+  });
+
+  test('re-polling the same blocks is idempotent', async () => {
+    chain.mine(opened(1n, ALICE, '10'));
+    chain.mine(opened(2n, BOB, '20'));
+    await indexer.poll();
+    const before = await snapshot();
+    await indexer.poll();
+    await indexer.poll();
+    expect(await snapshot()).toEqual(before);
+  });
+
+  test('a reorg removes orphaned logs and rebuilds projections from the new chain', async () => {
+    chain.mine(opened(1n, ALICE, '10'));
+    const b2 = chain.mine(opened(2n, BOB, '20'));
+    chain.mine(makeLog('reloadEscrow', 'ReloadFilled', { id: 2n, providerRefHash: keccak256(toHex('r')) }));
+    await indexer.poll();
+    expect((await snapshot()).orders).toEqual(['1:open:10.000000:0.150000', '2:filled:20.000000:0.300000']);
+
+    // blocks from b2 on are replaced: order 2 is now 30 USDC and never filled; order 1 is filled instead
+    chain.reorgFrom(b2);
+    chain.mine(opened(2n, BOB, '30'));
+    chain.mine(makeLog('reloadEscrow', 'ReloadFilled', { id: 1n, providerRefHash: keccak256(toHex('r1')) }));
+    const r = await indexer.poll();
+    expect(r?.reorgFrom).toBe(b2);
+
+    const after = await snapshot();
+    expect(after.orders).toEqual(['1:filled:10.000000:0.150000', '2:open:30.000000:0.450000']);
+    expect(after.fees).toEqual(['1:0.150000']);
+    expect(
+      after.logs.every((l) => !l.includes(`${b2}:`) || l.endsWith(chain.blocks.get(b2)?.hash ?? '')),
+    ).toBe(true);
+
+    // the result equals indexing the final chain from scratch
+    await db.reset();
+    const fresh = new Indexer(db.db, chain, DEPLOYMENT);
+    await fresh.poll();
+    const rebuilt = await snapshot();
+    expect(rebuilt.orders).toEqual(after.orders);
+    expect(rebuilt.fees).toEqual(after.fees);
+    expect(rebuilt.logs).toEqual(after.logs);
+  });
+
+  test('a reorg that only drops logs is detected', async () => {
+    chain.mine(opened(1n, ALICE, '10'));
+    const b2 = chain.mine(opened(2n, BOB, '20'));
+    await indexer.poll();
+    chain.reorgFrom(b2);
+    chain.mine(); // empty replacement block
+    const r = await indexer.poll();
+    expect(r?.reorgFrom).toBe(b2);
+    expect((await snapshot()).orders).toEqual(['1:open:10.000000:0.150000']);
+  });
+
+  test('finalized blocks are marked and not re-read', async () => {
+    chain.mine(opened(1n, ALICE, '10'));
+    chain.mine(opened(2n, BOB, '20'));
+    chain.finalizedNumber = 100n;
+    await indexer.poll();
+    const rows = await db.db.select().from(chainLogs).orderBy(asc(chainLogs.blockNumber));
+    expect(rows.map((r) => r.finalized)).toEqual([true, false]);
+  });
+
+  test('logs from other contracts or unknown events are ignored', async () => {
+    chain.mine({ ...opened(1n, ALICE, '10'), address: addr(0xdead) });
+    const r = await indexer.poll();
+    expect(r?.inserted).toBe(0);
+  });
+
+  test('nothing to do before the start block or when caught up', async () => {
+    expect(await indexer.poll()).toBeNull(); // head 99 < start 100
+    chain.mine();
+    expect(await indexer.poll()).toEqual({ from: 100n, to: 100n, inserted: 0 });
+  });
+});

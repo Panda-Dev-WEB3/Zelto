@@ -7,6 +7,8 @@
       "!contracts/out",
       "!contracts/cache",
       "!contracts/broadcast",
+      "!contracts/deployments",
+      "!packages/db/drizzle",
       "!reference",
       "!private",
       "!**/dist",

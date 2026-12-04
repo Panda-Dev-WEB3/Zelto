@@ -1,0 +1,17 @@
+{
+  "name": "@zelto/indexer",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "bun run src/main.ts"
+  },
+  "dependencies": {
+    "@zelto/chain": "workspace:*",
+    "@zelto/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "viem": "2.58.8"
+  }
+}

@@ -1,0 +1,22 @@
+# Local development database (Postgres 17.12, pinned by digest). Local only: the credentials are not secrets.
+#   docker compose up -d db
+#   DATABASE_URL=postgres://zelto:zelto@127.0.0.1:54329/zelto
+services:
+  db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    environment:
+      POSTGRES_USER: zelto
+      POSTGRES_PASSWORD: zelto
+      POSTGRES_DB: zelto
+    ports:
+      - "127.0.0.1:54329:5432"
+    volumes:
+      - zelto-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zelto -d zelto"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  zelto-db:
