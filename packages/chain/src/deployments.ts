@@ -15,6 +15,9 @@ export type ZeltoDeployment = {
   zeltStaking: Address;
   burnRouter: Address;
   numberRegistry: Address;
+  /** Auto-reload permission modules (M6), when deployed. */
+  autoReloadPolicy?: Address;
+  sessionKeySigner?: Address;
 };
 
 export const DEPLOYMENTS: Record<number, ZeltoDeployment> = {

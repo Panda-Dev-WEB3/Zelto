@@ -9,5 +9,7 @@
   "startBlock": 160977547,
   "usdc": "0x146057d39A96c25fAEc6476c9057e2846b03bE84",
   "zelt": "0x744b4Bc065f9dF50329eA888786AA91E33663c2D",
-  "zeltStaking": "0xdCE1fFDE2EA89e2F3Cac99c67ea02a8FbB4d0Df3"
+  "zeltStaking": "0xdCE1fFDE2EA89e2F3Cac99c67ea02a8FbB4d0Df3",
+  "autoReloadPolicy": "0xe45dd431b0E2d231AF02561b13a257893837d562",
+  "sessionKeySigner": "0xd096e7dc9dC6547Efed9a2a8ac357698E5a45024"
 }
