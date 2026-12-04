@@ -26,7 +26,8 @@ contract DeployTestnet is Script {
         require(block.chainid == 46630, "Robinhood testnet only");
         uint256 pk = vm.envUint("ZELTO_TESTNET_RELAYER_KEY");
         address ops = vm.addr(pk);
-        uint256 startBlock = vm.getBlockNumber();
+        // Ask the RPC: on Arbitrum Orbit chains the EVM's block number is the parent chain's, not the L2's.
+        uint256 startBlock = _rpcBlockNumber();
 
         vm.startBroadcast(pk);
         MockZELT zelt = new MockZELT();
@@ -73,5 +74,12 @@ contract DeployTestnet is Script {
         vm.serializeAddress(k, "burnRouter", address(burnRouter));
         string memory json = vm.serializeAddress(k, "numberRegistry", address(registry));
         vm.writeJson(json, "deployments/46630.json");
+    }
+
+    function _rpcBlockNumber() internal returns (uint256 n) {
+        bytes memory raw = vm.rpc("eth_blockNumber", "[]");
+        for (uint256 i = 0; i < raw.length; i++) {
+            n = (n << 8) | uint8(raw[i]);
+        }
     }
 }

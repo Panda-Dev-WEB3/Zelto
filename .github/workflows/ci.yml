@@ -22,6 +22,34 @@ jobs:
       - run: bun run lint
       - run: bun run test
 
+  # Indexer (decode, projections, reorg rollback, finality) and API (sign-in, sessions) against real Postgres.
+  services:
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_USER: zelto
+          POSTGRES_PASSWORD: zelto
+          POSTGRES_DB: zelto
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelto -d zelto" --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      DATABASE_URL: postgres://zelto:zelto@127.0.0.1:5432/zelto
+      TEST_DATABASE_URL: postgres://zelto:zelto@127.0.0.1:5432/zelto_test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - run: bun run db:migrate
+      - run: bun run test:services
+
   # Website: dashboard bundle builds; no remote loads or template leftovers; local references exist; copy rules;
   # dashboard state logic checks.
   web:
@@ -50,8 +78,11 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.8.1
+      - run: bun install --frozen-lockfile --ignore-scripts
       - run: forge build
         working-directory: contracts
+      - name: Indexer event ABIs match the contracts
+        run: bun run check:abis
       - name: Tests (invariants at 10,000 runs; fork test against testnet 46630)
         run: forge test
         working-directory: contracts
@@ -61,10 +92,23 @@ jobs:
       - name: Coverage gate (100% lines and branches on src/)
         run: bun run contracts:coverage
 
-  # M1 end to end on a local anvil carrying Robinhood testnet 46630's contract code (reads code from the
-  # public testnet RPC; sends nothing there). Runs both P-256 paths: precompile and Solidity fallback.
+  # End to end on a local anvil carrying Robinhood testnet 46630's contract code (reads code from the public
+  # testnet RPC; sends nothing there): M1 on both P-256 paths, M1b second signer, M4 smart-account sign-in.
   e2e-local:
     runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+        env:
+          POSTGRES_USER: zelto
+          POSTGRES_PASSWORD: zelto
+          POSTGRES_DB: zelto
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U zelto -d zelto" --health-interval 2s --health-timeout 3s --health-retries 30
+    env:
+      TEST_DATABASE_URL: postgres://zelto:zelto@127.0.0.1:5432/zelto_test
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -84,3 +128,5 @@ jobs:
           ZELTO_P256_FALLBACK: "1"
       - name: M1b second signer (local clone of 46630)
         run: bun run test:local:m1b
+      - name: M4 smart-account sign-in (local clone of 46630)
+        run: bun run test:local:m4-auth

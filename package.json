@@ -38,12 +38,13 @@
     "typescript": "7.0.2"
   },
   "dependencies": {
+    "@trpc/client": "11.35.1",
     "@zelto/account": "workspace:*",
     "@zelto/api": "workspace:*",
+    "@zelto/chain": "workspace:*",
     "@zelto/db": "workspace:*",
     "@zelto/indexer": "workspace:*",
-    "@trpc/client": "11.35.1",
-    "@zelto/chain": "workspace:*",
+    "drizzle-orm": "0.45.4",
     "viem": "2.58.8"
   }
 }

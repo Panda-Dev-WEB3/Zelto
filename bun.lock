@@ -11,6 +11,7 @@
         "@zelto/chain": "workspace:*",
         "@zelto/db": "workspace:*",
         "@zelto/indexer": "workspace:*",
+        "drizzle-orm": "0.45.4",
         "viem": "2.58.8",
       },
       "devDependencies": {
