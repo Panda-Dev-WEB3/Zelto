@@ -1,0 +1,23 @@
+import assert from 'node:assert/strict';
+import {initialState,transact,automaticReload,amount,SELF,rowsFor,csv} from '../src/dashboard/store.js';
+const now=1796356800000;let s=initialState(now);const start=s.balance;
+assert.throws(()=>amount('-1'));assert.throws(()=>amount('1.001'));assert.throws(()=>amount('NaN'));assert.equal(amount('0.01'),1);
+assert.throws(()=>transact(s,{type:'pay',to:SELF,amount:'1'},now),/other than/);
+assert.throws(()=>transact(s,{type:'pay',to:'00000000',amount:'1'},now),/No Zelto/);
+assert.throws(()=>transact(s,{type:'pay',to:'72910483',amount:'99999'},now),/too low/);
+s=transact(s,{type:'pay',to:'72910483',amount:'25.25'},now).state;assert.equal(s.balance,start-2525);
+const before=s.balance,card=s.card;s=transact(s,{type:'reload',amount:'100'},now).state;const order=s.orders[0];assert.equal(s.balance,before-10150);assert.equal(s.card,card);assert.equal(order.deadline,now+900000);
+assert.throws(()=>transact(s,{type:'refund',id:order.id},now+899999),/15-minute/);
+const filled=transact(s,{type:'settle',id:order.id},now+5000).state;assert.equal(filled.card,card+10000);assert.equal(filled.balance,s.balance);assert.throws(()=>transact(filled,{type:'settle',id:order.id},now+6000),/already/);
+s=transact(s,{type:'refund',id:order.id},now+900001).state;assert.equal(s.balance,before);assert.equal(s.card,card);assert.throws(()=>transact(s,{type:'refund',id:order.id},now+900002),/already/);
+const rules={floor:50,target:150,daily:250,maximum:150,days:30};s=transact(s,{type:'rules',rules,enabled:true},now).state;assert.equal(s.auto,true);s=transact(s,{type:'freeze'},now).state;assert.equal(s.frozen,true);assert.equal(s.auto,false);assert.equal(s.expires,0);assert.throws(()=>transact(s,{type:'reload',amount:'10'},now),/Unfreeze/);s=transact(s,{type:'unfreeze'},now).state;assert.equal(s.auto,false);
+assert.throws(()=>transact(s,{type:'rules',rules:{...rules,days:91},enabled:true},now),/90/);assert.throws(()=>transact(s,{type:'rules',rules:{...rules,target:25},enabled:true},now),/above/);assert.throws(()=>transact(s,{type:'rules',rules:{...rules,maximum:300},enabled:true},now),/daily/);
+const prev=s.balance,reward=s.rewards;s=transact(s,{type:'claim'},now).state;assert.equal(s.balance,prev+reward);assert.equal(s.rewards,0);assert.throws(()=>transact(s,{type:'claim'},now),/no cashback/);
+assert.throws(()=>transact(s,{type:'remove-passkey',name:'This device'},now),/at least/);s=transact(s,{type:'passkey',name:'My laptop'},now).state;assert.equal(s.passkeys.length,2);assert.throws(()=>transact(s,{type:'guardian',value:'bad'},now),/valid/);
+assert.ok(rowsFor(s,'Alex').length);assert.equal(rowsFor(s,'neverexists').length,0);assert.ok(csv(rowsFor(s,'','Payment')).includes('25.25'));assert.ok(csv([{date:'now',id:'id',type:'Payment',label:'=BAD',amount:1,fee:0,status:'Completed'}]).includes("'=BAD"));
+assert.deepEqual(JSON.parse(JSON.stringify(s)),s);console.log('Dashboard checks passed: money precision, funds conservation, reload fill/refund, deadlines, duplicate prevention, freeze/revocation, rules, rewards, access controls, filtering, and CSV.');
+
+let auto=initialState(now);auto=transact(auto,{type:"rules",rules:{floor:150,target:200,daily:100,maximum:80,days:1},enabled:true},now).state;
+const autoResult=automaticReload(auto,now+1);assert.equal(autoResult.state.orders[0].amount,7125);assert.equal(autoResult.state.orders[0].automatic,true);assert.equal(automaticReload(autoResult.state,now+2),null);
+const autoFilled=transact(autoResult.state,{type:"settle",id:autoResult.state.orders[0].id},now+5000).state;assert.equal(autoFilled.card,20000);assert.equal(automaticReload(autoFilled,now+6000),null);autoFilled.card=0;assert.equal(automaticReload(autoFilled,now+7000).state.orders[0].amount,2875);assert.equal(automaticReload(autoFilled,now+86400001).state.auto,false);
+console.log("Automatic reload checks passed: balance floor, target, per-order limit, daily cap, pending-order exclusion, and permission expiry.");

@@ -1,0 +1,406 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Built around your control | Zelto</title>
+
+
+<link rel="stylesheet" href="/fonts/sections.css">
+<style>
+/* ---------- Tokens (Figma: GL · Type / GL · Layout, section 28 · Ink / Volt) ---------- */
+:root {
+  --field: #100a1d;
+  --surface: #23152e;
+  --track: #392344;
+  --control: #8e6ba0;
+  --ink: #fbf7fd;
+  --muted: #c3adcf;
+  --volt: #d8abea;
+  --live: #c28ada;
+
+  --grid-cols: 12; --grid-gutter: 1.25rem; --grid-margin: 2.5rem;
+
+  --text-h3: 2.75rem;        /* 44, section title (Medium) */
+  --text-segment: 5.375rem;  /* 86, H1 role, League Gothic */
+  --text-title-m: 1.375rem;  /* 22 */
+  --text-number-m: 2.75rem;  /* 44 */
+  --text-body-l: 1.25rem;    /* 20 */
+  --text-body-m: 1.0625rem;  /* 17 */
+  --text-body-s: 0.875rem;   /* 14 */
+
+  --h-open: 26.25rem;        /* 420 */
+  --h-closed: 10.125rem;     /* 162 */
+  --title-box: 18.75rem;     /* 300 */
+  --pad-card: 1.5rem;        /* 24 */
+  --stack-gap: 0.25rem;      /* 4 */
+  --head-gap: 3rem;
+  --section-pad: 5rem;
+}
+@media (max-width: 1439px) { :root { --grid-margin: 1.25rem; --text-h3: 2.25rem; --text-segment: 4rem; --text-title-m: 1.25rem; --text-number-m: 2.25rem; --text-body-l: 1.125rem; --text-body-m: 1rem; --h-open: 23.75rem; --h-closed: 8.75rem; --title-box: 14.375rem; } }
+@media (max-width: 1023px) { :root { --grid-cols: 8; --text-h3: 2rem; --text-segment: 3.5rem; --text-number-m: 2rem; --h-open: 21.25rem; --h-closed: 8rem; --title-box: 13.75rem; --head-gap: 3rem; --section-pad: 5rem; } }
+@media (max-width: 767px)  { :root { --grid-cols: 4; --text-h3: 1.75rem; --text-segment: 2.75rem; --text-title-m: 1.125rem; --text-number-m: 1.75rem; --text-body-l: 1.0625rem; --h-open: 26rem; --h-closed: 7.5rem; --head-gap: 2.5rem; --section-pad: 4rem; } }
+@media (min-width: 1440px) { html { font-size: min(calc(100vw / 90), 21.3333px); } }
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--field); -webkit-font-smoothing: antialiased; }
+
+.ss {
+  position: relative; overflow: clip;
+  min-height: 100vh; min-height: 100svh;
+  display: flex; flex-direction: column; justify-content: center;
+  padding-block: var(--section-pad);
+  background: var(--field); color: var(--ink);
+  font-family: "Instrument Sans", system-ui, sans-serif; font-size: var(--text-body-m); line-height: 1.5;
+}
+@media (min-width: 1024px) { .ss { padding-block: 1.5rem; } } /* one screen: the stack is centred, never less than 24px from the edges */
+.ss__body {
+  width: 100%; max-width: calc(85rem + 2 * var(--grid-margin)); margin: 0 auto; padding-inline: var(--grid-margin);
+  display: grid; grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr)); column-gap: var(--grid-gutter);
+  grid-template-rows: auto 1fr;
+}
+
+/* Intro */
+.ss__intro { grid-column: 2 / 7; grid-row: 1; display: flex; flex-direction: column; align-items: flex-start; gap: 1.25rem; }
+.chip { margin: 0; background: var(--volt); color: var(--field); border-radius: 999px; padding: 0.375rem 0.75rem; font-size: var(--text-body-s); font-weight: 500; line-height: 1.5; }
+.ss__title { margin: 0; font-weight: 500; font-size: var(--text-h3); line-height: 1.1; letter-spacing: -0.02em; }
+.ss__lead { margin: 0; color: var(--muted); font-size: var(--text-body-l); line-height: 1.45; }
+
+/* Proof widget */
+.proof { grid-column: 2 / 6; grid-row: 2; align-self: end; position: relative; background: var(--surface); padding: 1.5rem; display: flex; flex-direction: column; gap: 1.25rem; }
+.proof__status { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.25rem 1rem; font-size: var(--text-body-s); font-weight: 500; }
+.proof__status > span { white-space: nowrap; }
+.proof__ctx { color: var(--muted); }
+.proof__run { display: flex; align-items: center; gap: 0.5rem; }
+.dot { position: relative; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--live); flex: none; }
+.dot::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--live); opacity: 0; }
+.has-fx .dot::after { animation: pulse 1.6s cubic-bezier(.2,.6,.3,1) infinite; }
+.ss.is-paused .dot::after { animation-play-state: paused; }
+@keyframes pulse { 0% { transform: scale(1); opacity: .6; } 100% { transform: scale(1.8); opacity: 0; } }
+.proof__exp { margin: 0; font-weight: 500; font-size: var(--text-title-m); line-height: 1.2; letter-spacing: -0.01em; }
+.bars { display: flex; flex-direction: column; gap: 0.75rem; }
+.bar { display: flex; flex-direction: column; gap: 0.5rem; }
+.bar__legend { display: flex; justify-content: space-between; font-size: var(--text-body-s); }
+.bar__legend span:first-child { color: var(--muted); }
+.bar__legend span:last-child { font-weight: 500; font-variant-numeric: tabular-nums; }
+.bar__track { height: 0.75rem; background: var(--track); overflow: hidden; }
+.bar__fill { height: 100%; background: var(--control); transform-origin: 0 50%; }
+.bar--b .bar__fill { background: var(--volt); }
+.proof__result { display: flex; align-items: baseline; gap: 0.75rem; white-space: nowrap; }
+.proof__lift { font-size: var(--text-number-m); line-height: 1; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.proof__cap { color: var(--muted); font-size: var(--text-body-s); }
+
+/* Corner markers (shared by widget and cards) */
+.mk { position: absolute; width: 0.375rem; height: 0.375rem; border-radius: 50%; background: currentColor; pointer-events: none; --o: 0rem; }
+.mk--tl { left: 0.5rem; top: 0.5rem; transform: translate(calc(-1 * var(--o)), calc(-1 * var(--o))); }
+.mk--tr { right: 0.5rem; top: 0.5rem; transform: translate(var(--o), calc(-1 * var(--o))); }
+.mk--bl { left: 0.5rem; bottom: 0.5rem; transform: translate(calc(-1 * var(--o)), var(--o)); }
+.mk--br { right: 0.5rem; bottom: 0.5rem; transform: translate(var(--o), var(--o)); }
+
+/* Stack */
+.stack { grid-column: 7 / 12; grid-row: 1 / 3; display: flex; flex-direction: column; gap: var(--stack-gap); }
+.seg { position: relative; overflow: hidden; height: var(--h-closed); background: var(--surface); color: var(--ink); }
+.seg.is-open { height: var(--h-open-fit, var(--h-open)); }
+.seg__volt { position: absolute; inset: 0; background: var(--volt); opacity: 0; pointer-events: none; }
+.seg.is-open .seg__volt { opacity: 1; }
+.seg__btn {
+  position: relative; z-index: 1; display: grid; grid-template-columns: var(--title-box) minmax(0, 1fr) 1rem; column-gap: var(--grid-gutter); align-items: start;
+  width: 100%; padding: var(--pad-card); margin: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.seg__btn:focus { outline: none; }
+.seg__btn:focus-visible { outline: 2px solid currentColor; outline-offset: -0.375rem; }
+.seg__name { display: block; font-family: "League Gothic", sans-serif; font-weight: 400; font-size: var(--text-segment); line-height: 0.92; white-space: nowrap; }
+.seg__desc { font-size: var(--text-body-m); line-height: 1.5; }
+.seg.is-open .seg__desc { font-weight: 500; }
+.seg__icon { width: 1rem; height: 1rem; display: block; }
+.seg__icon .v { transform-origin: 8px 8px; transform-box: view-box; }
+.seg__btn, .seg__name, .seg__desc { transition: color 240ms ease; }
+.seg.is-open { color: var(--field); }
+.seg__details {
+  position: absolute; z-index: 1; left: var(--pad-card); right: var(--pad-card); bottom: var(--pad-card);
+  display: flex; flex-direction: column; gap: 1.5rem; color: var(--field);
+}
+.seg:not(.is-open) .seg__details { visibility: hidden; }
+.bullets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
+.bullets li { display: flex; align-items: flex-start; gap: 0.75rem; }
+.bullets svg { width: 0.875rem; height: 0.875rem; flex: none; margin-top: calc((1.5em - 0.875rem) / 2); }
+.actions { display: flex; align-items: center; gap: 1.25rem; flex-wrap: wrap; }
+
+/* Primary button: volt flows in left → right, text inverts */
+.btn {
+  position: relative; display: inline-flex; overflow: hidden; isolation: isolate;
+  padding: 0.75rem 1.25rem; border-radius: 999px; background: var(--field); color: var(--volt);
+  text-decoration: none; font-weight: 500; white-space: nowrap; transition: color 200ms ease;
+}
+.btn__fill { position: absolute; inset: 0; z-index: -1; background: var(--volt); transform: scaleX(0); transform-origin: 0 50%; transition: transform 380ms cubic-bezier(.65,0,.35,1); }
+.btn::after { content: ""; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 1.5px var(--field); pointer-events: none; }
+.btn:focus { outline: none; }
+.btn:focus-visible { outline: 2px solid var(--field); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:hover { color: var(--field); }
+  .btn:hover .btn__fill { transform: scaleX(1); }
+}
+.btn:focus-visible { color: var(--field); }
+.btn:focus-visible .btn__fill { transform: scaleX(1); }
+/* Text link: underline flows out right, back in from the left */
+.ulink { position: relative; color: inherit; text-decoration: none; font-weight: 500; white-space: nowrap; border-radius: 0.125rem; }
+.ulink::before { content: ""; position: absolute; inset: -0.75rem -0.5rem; }
+.ulink__lines { position: absolute; left: 0; right: 0; bottom: 0.0625rem; height: 1px; overflow: hidden; pointer-events: none; }
+.ulink__lines i { position: absolute; inset: 0; background: currentColor; }
+.ulink__lines i + i { transform: translateX(-101%); }
+.roll { display: inline-flex; overflow: hidden; vertical-align: bottom; }
+.roll .ch { position: relative; display: inline-block; white-space: pre; }
+.roll .ch i { position: absolute; left: 0; top: 100%; font-style: normal; }
+.ulink:focus { outline: none; }
+.ulink:focus-visible { outline: 2px solid currentColor; outline-offset: 0.375rem; }
+@media (prefers-reduced-motion: reduce) { .btn, .btn__fill, .seg__btn, .seg__name, .seg__desc { transition: none !important; } .has-fx .dot::after { animation: none; } }
+
+/* ---------- Breakpoints ---------- */
+@media (max-width: 1439px) {
+  .ss__intro { grid-column: 1 / 7; }
+  .proof { grid-column: 1 / 7; }
+  .stack { grid-column: 7 / 13; }
+}
+@media (max-width: 1023px) {
+  .ss__body { grid-template-rows: auto; row-gap: var(--head-gap); }
+  .ss__intro, .stack, .proof { grid-column: 1 / -1; grid-row: auto; }
+  .proof { align-self: start; }
+}
+@media (max-width: 767px) {
+  .seg__btn { grid-template-columns: minmax(0, 1fr) 1rem; row-gap: 0.5rem; }
+  .seg__name { grid-column: 1; grid-row: 1; }
+  .seg__icon { grid-column: 2; grid-row: 1; margin-top: 0.25rem; }
+  .seg__desc { grid-column: 1 / -1; grid-row: 2; }
+  .proof__result { flex-direction: column; align-items: flex-start; gap: 0.25rem; }
+  .proof__status { column-gap: 0.25rem; }
+}
+@font-face{font-family:Geist;src:url('/assets/geist-v5.woff2') format('woff2');font-weight:100 900;font-display:swap}html{font-family:Geist,sans-serif}body{overflow-x:clip}button,a{touch-action:manipulation}.ss{font-family:Geist,sans-serif}.seg__name{font-family:'League Gothic',Impact,sans-serif;font-weight:400;letter-spacing:-.02em;font-size:clamp(32px,4.4vw,65px)}.seg__btn{grid-template-columns:minmax(0,1.1fr) minmax(0,1fr) 16px}.proof__cap{white-space:normal}.proof__result{white-space:normal}.ss__body{row-gap:40px}.seg__name{white-space:normal}.proof{margin-top:25px}.ss__title{max-width:460px}@media(max-width:767px){.seg__btn{grid-template-columns:minmax(0,1fr) 16px}.seg__name{font-size:44px}.proof{margin-top:0}.proof__status>span{white-space:normal}.actions{gap:12px}.btn{padding:12px 18px}.ss__body{row-gap:40px}}</style>
+</head>
+<body>
+<section class="ss" aria-labelledby="ss-title">
+  <div class="ss__body">
+    <div class="ss__intro">
+      <p class="chip">YOUR MONEY, YOUR CONTROL</p>
+      <h2 class="ss__title" id="ss-title">One account. Clear boundaries.</h2>
+      <p class="ss__lead">Your USDC, your card, and your permissions each have a clear role. Explore the controls behind your everyday flow.</p>
+    </div>
+
+    <div class="stack" id="stack"><!-- segments are built by the script from SEGMENTS; the static fallback below is replaced -->
+      <div class="seg is-open">
+        <div class="seg__volt"></div>
+        <button class="seg__btn" type="button" aria-expanded="true"><span class="seg__name">ACCOUNT</span><span class="seg__desc">Your balance stays under your control.</span><span></span></button>
+      </div>
+      <div class="seg"><div class="seg__volt"></div><button class="seg__btn" type="button" aria-expanded="false"><span class="seg__name">CARD</span><span class="seg__desc">One card. Two clear reload outcomes.</span><span></span></button></div>
+      <div class="seg"><div class="seg__volt"></div><button class="seg__btn" type="button" aria-expanded="false"><span class="seg__name">CONTROL</span><span class="seg__desc">Automation within the limits you approve.</span><span></span></button></div>
+    </div>
+
+    <aside class="proof" aria-label="Fee allocation" aria-live="polite">
+      <div class="proof__status"><span class="proof__ctx">Collected fees · Cashback</span><span class="proof__run"><span class="dot" aria-hidden="true"></span><span class="proof__day">Weekly distribution</span></span></div>
+      <p class="proof__exp">Collected fees fund the reward pool</p>
+      <div class="bars">
+        <div class="bar bar--a"><div class="bar__legend"><span>Control</span><span class="v">3.1%</span></div><div class="bar__track"><div class="bar__fill" style="transform:scaleX(.62)"></div></div></div>
+        <div class="bar bar--b"><div class="bar__legend"><span>Variant B</span><span class="v">3.9%</span></div><div class="bar__track"><div class="bar__fill" style="transform:scaleX(.78)"></div></div></div>
+      </div>
+      <div class="proof__result"><span class="proof__lift">80%</span><span class="proof__cap">of collected fees allocated to cashback</span></div>
+      <i class="mk mk--tl" aria-hidden="true"></i><i class="mk mk--tr" aria-hidden="true"></i><i class="mk mk--bl" aria-hidden="true"></i><i class="mk mk--br" aria-hidden="true"></i>
+    </aside>
+  </div>
+</section>
+
+<script>
+(() => {
+  /* ---------- Constants a buyer may want to change ---------- */
+  const SEGMENTS = [{"name":"ACCOUNT","desc":"Your balance stays under your control.","bullets":["A passkey-owned Kernel v3 account on Elysium","Sponsored gas for supported account actions","Add a second passkey or optional recovery guardian","Account USDC stays separate from the card balance"],"cta":"Explore your account","href":"/technology/passkey-accounts","exp":{"ctx":"Collected fees · Cashback","day":"Weekly distribution","title":"Collected fees fund the reward pool","a":80,"b":20,"lift":80,"cap":"of collected fees allocated to cashback","la":"Cashback pool","lb":"Other allocations"}},{"name":"CARD","desc":"One card. Two clear reload outcomes.","bullets":["Keep one reloadable virtual card per account","Review the amount and fee before every reload","A filled order settles to its fixed destination","After 15 minutes, an unfilled order is refundable"],"cta":"Explore your card","href":"/technology/reloadable-card","exp":{"ctx":"Collected fees · Treasury","day":"Defined allocation","title":"A clear allocation for operations","a":10,"b":90,"lift":10,"cap":"of collected fees allocated to treasury","la":"Treasury","lb":"Other allocations"}},{"name":"CONTROL","desc":"Automation within the limits you approve.","bullets":["Set a floor, target, daily cap, and per-reload limit","Auto-reload permission applies only to your card","Permissions expire within 90 days","One-tap freeze also revokes automatic reload access"],"cta":"Explore your rules","href":"/technology/auto-reload","exp":{"ctx":"Collected fees · Tier perks","day":"Utility, not revenue share","title":"Benefits supported by collected fees","a":5,"b":95,"lift":5,"cap":"of collected fees allocated to tier perks","la":"Tier perks","lb":"Other allocations"}}];
+  const CFG = {
+    variantBar: 0.78,      // the variant bar fills 78% of its track; control is scaled from it
+    loopEvery: 12000,       // ms per segment in the cover loop
+    hoverDelay: 120,       // ms of hover on a closed row before it opens
+    detailsStagger: 40, barsStagger: 80, odometer: 600, // ms
+    hoverShift: 0.5,       // rem, closed-row title slides right on hover
+    markerSnap: 0.25,      // rem, markers move out to the corner
+  };
+
+  /* ---------- Spring helper (same physics as react-spring) ---------- */
+  const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const PRESETS = { default: [170, 26], gentle: [120, 14], wobbly: [180, 12], stiff: [210, 20], slow: [280, 60], molasses: [280, 120] };
+  function spring({ from = 0, to = from, preset = 'default', tension, friction, onUpdate, onRest } = {}) {
+    const [t0, f0] = PRESETS[preset] || PRESETS.default;
+    const k = tension ?? t0, c = friction ?? f0;
+    let x = from, v = 0, target = to, raf = 0, last = 0;
+    const step = now => {
+      const dt = Math.min((now - (last || now)) / 1000 || 1 / 60, 1 / 20); last = now;
+      const n = Math.max(1, Math.ceil(dt * 240)), h = dt / n;
+      for (let i = 0; i < n; i++) { v += (-k * (x - target) - c * v) * h; x += v * h; }
+      if (Math.abs(v) < 1e-3 && Math.abs(x - target) < 1e-4) { x = target; v = 0; onUpdate?.(x); raf = 0; last = 0; onRest?.(); return; }
+      onUpdate?.(x); raf = requestAnimationFrame(step);
+    };
+    const api = {
+      to(t) { target = t; if (REDUCED) return api.jump(t); if (!raf) { last = 0; raf = requestAnimationFrame(step); } return api; },
+      jump(t) { cancelAnimationFrame(raf); raf = 0; x = target = t; v = 0; onUpdate?.(x); return api; },
+      get value() { return x; },
+    };
+    onUpdate?.(x);
+    if (to !== from) api.to(to);
+    return api;
+  }
+
+  const ss = document.querySelector('.ss');
+  ss.classList.add('has-fx');
+  const stack = ss.querySelector('#stack');
+  const fine = matchMedia('(hover: hover) and (pointer: fine)');
+  const ICON = `<svg class="seg__icon" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 8H14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path class="v" d="M8 2V14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  const CHECK = `<svg viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M2 7L5.5 10.5L12 3.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  const MK = ['tl', 'tr', 'bl', 'br'].map(c => `<i class="mk mk--${c}" aria-hidden="true"></i>`).join('');
+
+  /* ---------- Build the stack ---------- */
+  stack.innerHTML = '';
+  const segs = SEGMENTS.map((s, i) => {
+    const el = document.createElement('div');
+    el.className = 'seg';
+    el.innerHTML = `<div class="seg__volt"></div>
+      <button class="seg__btn" type="button" aria-expanded="false" aria-controls="seg-d${i}" id="seg-b${i}">
+        <span class="seg__name">${s.name}</span><span class="seg__desc">${s.desc}</span>${ICON}</button>
+      <div class="seg__details" id="seg-d${i}" role="region" aria-labelledby="seg-b${i}">
+        <ul class="bullets">${s.bullets.map(b => `<li>${CHECK}<span>${b}</span></li>`).join('')}</ul>
+        <div class="actions"><a class="btn" href="${s.href}" target="_top"><span class="btn__fill" aria-hidden="true"></span>${s.cta}</a>
+          <a class="ulink" href="/dashboard" target="_top">Open dashboard<span class="ulink__lines" aria-hidden="true"><i></i><i></i></span></a></div>
+      </div>${MK}`;
+    stack.appendChild(el);
+    const btn = el.querySelector('.seg__btn'), name = el.querySelector('.seg__name'), volt = el.querySelector('.seg__volt');
+    const v = el.querySelector('.seg__icon .v'), icon = el.querySelector('.seg__icon'), det = el.querySelector('.seg__details');
+    const items = [...det.querySelectorAll('li'), det.querySelector('.actions')];
+    const mks = [...el.querySelectorAll('.mk')];
+    const S = { el, btn, det, i };
+    S.open = spring({ onUpdate: p => {                       // height + volt fill, default 170/26
+      el.style.height = `calc(var(--h-closed) + (var(--h-open-fit, var(--h-open)) - var(--h-closed)) * ${p.toFixed(4)})`;
+      volt.style.opacity = Math.max(0, Math.min(1, p)).toFixed(3);
+    } });
+    S.minus = spring({ preset: 'stiff', onUpdate: r => { v.style.transform = `rotate(${(r * 90).toFixed(2)}deg)`; } });
+    S.hov = spring({ preset: 'stiff', onUpdate: h => { name.style.transform = `translateX(${(h * CFG.hoverShift).toFixed(4)}rem)`; icon.style.transform = `rotate(${(h * 90).toFixed(2)}deg)`; } });
+    S.mk = spring({ preset: 'stiff', onUpdate: o => mks.forEach(m => m.style.setProperty('--o', (o * CFG.markerSnap).toFixed(4) + 'rem')) });
+    S.items = items.map(it => spring({ preset: 'gentle', onUpdate: d => { it.style.opacity = Math.max(0, Math.min(1, d)).toFixed(3); it.style.transform = `translateY(${((1 - d) * 0.75).toFixed(4)}rem)`; } }));
+    return S;
+  });
+
+  /* ---------- Proof widget ---------- */
+  const proof = ss.querySelector('.proof');
+  const P = {
+    ctx: proof.querySelector('.proof__ctx'), day: proof.querySelector('.proof__day'), exp: proof.querySelector('.proof__exp'),
+    va: proof.querySelector('.bar--a .v'), vb: proof.querySelector('.bar--b .v'), lift: proof.querySelector('.proof__lift'), cap: proof.querySelector('.proof__cap'),
+    fa: proof.querySelector('.bar--a .bar__fill'), fb: proof.querySelector('.bar--b .bar__fill'),
+  };
+  const barA = spring({ from: 0.62, preset: 'gentle', onUpdate: x => { P.fa.style.transform = `scaleX(${Math.max(0, x).toFixed(4)})`; } });
+  const barB = spring({ from: 0.78, preset: 'gentle', onUpdate: x => { P.fb.style.transform = `scaleX(${Math.max(0, x).toFixed(4)})`; } });
+  const proofMk = [...proof.querySelectorAll('.mk')];
+  const pmk = spring({ preset: 'stiff', onUpdate: o => proofMk.forEach(m => m.style.setProperty('--o', (o * CFG.markerSnap).toFixed(4) + 'rem')) });
+  let odoRaf = 0, barT = 0;
+  function showExperiment(e, animate) {
+    P.ctx.textContent = e.ctx; P.day.textContent = e.day; P.exp.textContent = e.title;
+    P.va.textContent = e.a.toFixed(1) + '%'; P.vb.textContent = e.b.toFixed(1) + '%'; P.cap.textContent = e.cap;
+    proof.querySelector('.bar--a .bar__legend span').textContent=e.la;proof.querySelector('.bar--b .bar__legend span').textContent=e.lb;const wb=e.b/100,wa=e.a/100;
+    cancelAnimationFrame(odoRaf); clearTimeout(barT);
+    if (!animate || REDUCED) { barA.jump(wa); barB.jump(wb); P.lift.textContent = `${e.lift.toFixed(0)}%`; return; }
+    barA.jump(0); barB.jump(0);
+    barA.to(wa); barT = setTimeout(() => barB.to(wb), CFG.barsStagger);
+    let t0;
+    const odo = now => { t0 ??= now; const t = Math.min(1, Math.max(0, (now - t0) / CFG.odometer)), k = 1 - Math.pow(1 - t, 3);
+      P.lift.textContent = `${(e.lift * k).toFixed(0)}%`; if (t < 1) odoRaf = requestAnimationFrame(odo); };
+    odoRaf = requestAnimationFrame(odo);
+    pmk.to(1); setTimeout(() => pmk.to(0), 140);
+  }
+
+  /* ---------- Open one segment ---------- */
+  let current = -1;
+  function open(i, animate = true) {
+    if (i === current) return;
+    current = i;
+    segs.forEach(S => {
+      const on = S.i === i;
+      S.el.classList.toggle('is-open', on);
+      S.btn.setAttribute('aria-expanded', on ? 'true' : 'false');
+      S.det.inert = !on;
+      if (!animate) { S.open.jump(on ? 1 : 0); S.minus.jump(on ? 1 : 0); S.items.forEach(d => d.jump(on ? 1 : 0)); S.hov.jump(0); return; }
+      S.open.to(on ? 1 : 0); S.minus.to(on ? 1 : 0); S.hov.to(0);
+      if (on) {
+        S.items.forEach((d, k) => { d.jump(0); setTimeout(() => d.to(1), 120 + k * CFG.detailsStagger); });
+        S.mk.to(1); setTimeout(() => S.mk.to(0), 140);       // markers snap 8 → 4 → 8
+      } else S.items.forEach(d => d.jump(0));
+    });
+    showExperiment(SEGMENTS[i].exp, animate);
+  }
+  open(0, false);
+
+  // the open height never cuts content: max(design height, title row + 24px + details), only matters on narrow phones
+  function fitOpen() {
+    let need = 0;
+    segs.forEach(S => { need = Math.max(need, S.btn.offsetHeight + 24 + S.det.offsetHeight); });
+    stack.style.setProperty('--h-open-fit', `max(var(--h-open), ${Math.ceil(need)}px)`);
+  }
+  new ResizeObserver(fitOpen).observe(stack);
+  document.fonts?.ready.then(fitOpen);
+  fitOpen();
+
+  /* ---------- Interaction ---------- */
+  let hoverT = 0;
+  segs.forEach(S => {
+    S.btn.addEventListener('click', () => { open(S.i); restartLoop(); });
+    S.el.addEventListener('pointerenter', e => {
+      if (e.pointerType !== 'mouse' || !fine.matches || S.i === current) return;
+      S.hov.to(1); S.mk.to(1);
+      clearTimeout(hoverT); hoverT = setTimeout(() => open(S.i), CFG.hoverDelay);
+    });
+    S.el.addEventListener('pointerleave', e => {
+      if (e.pointerType !== 'mouse') return;
+      clearTimeout(hoverT);
+      if (S.i !== current) { S.hov.to(0); S.mk.to(0); }
+    });
+  });
+
+  /* ---------- Text links: letters roll up (two copies in a clip, 20ms stagger, 210/24) + underline flows out right / in from left ---------- */
+  const ROLL = { stagger: 20, tension: 210, friction: 24 };
+  function rollify(a) {
+    const node = [...a.childNodes].find(n => n.nodeType === 3 && n.textContent.trim());
+    if (!node) return null;
+    const text = node.textContent; a.setAttribute('aria-label', text.trim());
+    const roll = document.createElement('span'); roll.className = 'roll'; roll.setAttribute('aria-hidden', 'true');
+    const chars = [...text].map(c => { const s = document.createElement('span'); s.className = 'ch'; s.textContent = c; const i = document.createElement('i'); i.textContent = c; s.appendChild(i); roll.appendChild(s); return s; });
+    a.replaceChild(roll, node);
+    const springs = chars.map(s => spring({ tension: ROLL.tension, friction: ROLL.friction, onUpdate: y => { s.style.transform = `translateY(${(-100 * y).toFixed(2)}%)`; } }));
+    let timers = [];
+    const go = to => { timers.forEach(clearTimeout); timers = springs.map((sp, k) => setTimeout(() => sp.to(to), REDUCED ? 0 : k * ROLL.stagger)); };
+    return { on: () => go(1), off: () => go(0) };
+  }
+  ss.querySelectorAll('.ulink').forEach(a => {
+    const r = rollify(a);
+    const [l1, l2] = a.querySelectorAll('.ulink__lines i'); let running = false;
+    const run = () => {
+      if (running || REDUCED) return; running = true;
+      l1.style.transition = l2.style.transition = 'transform 700ms cubic-bezier(.65,0,.35,1)';
+      l1.style.transform = 'translateX(101%)'; l2.style.transform = 'translateX(0)';
+      setTimeout(() => { l1.style.transition = l2.style.transition = 'none'; l1.style.transform = 'translateX(0)'; l2.style.transform = 'translateX(-101%)'; running = false; }, 720);
+    };
+    a.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse' && fine.matches) { run(); r?.on(); } });
+    a.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') r?.off(); });
+    a.addEventListener('focus', () => { if (a.matches(':focus-visible')) { run(); r?.on(); } });
+    a.addEventListener('blur', () => r?.off());
+  });
+
+  /* ---------- Loop for the cover: segments open in turn every 4 s ---------- */
+  let visible = false, hovering = false, focusIn = false, loopT = 0;
+  const canLoop = () => !REDUCED && visible && !document.hidden && !hovering && !focusIn;
+  function restartLoop() {
+    clearInterval(loopT);
+    ss.classList.toggle('is-paused', !(visible && !document.hidden));
+    if (!canLoop()) return;
+    loopT = setInterval(() => { if (canLoop()) open((current + 1) % segs.length); }, CFG.loopEvery);
+  }
+  new IntersectionObserver(([e]) => { visible = e.isIntersecting; restartLoop(); }, { threshold: 0.2 }).observe(ss);
+  document.addEventListener('visibilitychange', restartLoop);
+  ss.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') { hovering = true; restartLoop(); } });
+  ss.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') { hovering = false; restartLoop(); } });
+  ss.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) { focusIn = true; restartLoop(); } });
+  ss.addEventListener('focusout', () => setTimeout(() => { if (!ss.contains(document.activeElement)) { focusIn = false; restartLoop(); } }));
+})();
+</script>
+
+
+<script>(()=>{let last=0;const report=()=>{const h=Math.ceil(document.querySelector('section').getBoundingClientRect().height);if(Math.abs(h-last)>2){last=h;parent.postMessage({type:'zelto-section-size',id:'segment-stack',height:h},location.origin);}};new ResizeObserver(report).observe(document.querySelector('section'));addEventListener('load',report);document.fonts.ready.then(report);report();})();</script></body></html>

@@ -1,0 +1,567 @@
+<!doctype html><html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your everyday flow | Zelto</title>
+
+
+<link rel="stylesheet" href="/fonts/sections.css">
+<style>
+/* ---------- Tokens · 1440 (base), then 1024 / 768 / 390 ranges ---------- */
+:root {
+  --field: #fbf7fd; --ink: #28152f; --muted: #664c6d; --ring: #d1b4dc; --hair: #b493c2; --accent: #7d3e96; --on-accent: #fcf6fe;
+  --margin: 2.5rem; --pad: 2.5rem; --max: 85rem;
+  --text-h2: 3.75rem; --text-h3: 2.75rem; --text-body: 1.25rem; --text-num: 2.75rem; --text-s: 0.875rem; --text-year: 14.375rem;
+  /* dial geometry (px / 16) */
+  --a0: 0; --dir: 1; --step: 14;
+  --cx: -2.5rem; --cy: calc(50% + 1.25rem);
+  --photo-r: 42.25rem; --rim-r: 43rem; --lane-r: 44.5rem; --lane-w: 0.375rem;
+  --band-in: 43.5rem; --band-out: 50rem; --tick-r0: 45.125rem; --era-r0: 43.75rem; --label-r: 52.375rem;
+  --knob-r: 46.75rem; --knob: 6rem; --axis-r0: 40rem; --axis-r1: 56.1875rem;
+  --story-w: 27.5rem; --seg: 2rem; --ctrl-gap: 2rem; --caption-w: none;
+}
+@media (min-width: 1440px) { html { font-size: min(calc(100vw / 90), 21.3333px); } }
+@media (max-width: 1439px) { :root {
+  --margin: 1.25rem; --cy: 50%; --text-h2: 3rem; --text-h3: 2.25rem; --text-body: 1.125rem; --text-num: 2.25rem; --text-year: 10rem;
+  --photo-r: 33.75rem; --rim-r: 34.375rem; --lane-r: 35.625rem; --lane-w: 0.3125rem;
+  --band-in: 34.75rem; --band-out: 40rem; --tick-r0: 35.375rem; --era-r0: 34.25rem; --label-r: 42.25rem;
+  --knob-r: 37.375rem; --knob: 5rem; --axis-r0: 31.875rem; --axis-r1: 41.5rem;
+  --story-w: 24.875rem; --seg: 1rem; --ctrl-gap: 1.5rem; --caption-w: 20rem;
+} }
+@media (max-width: 1023px) { :root {
+  --pad: 5rem; --text-h2: 2.625rem; --text-h3: 2rem; --text-num: 2rem;
+  --a0: 90; --dir: -1; --step: 10; --cx: 50%; --cy: -11.25rem;
+  --band-out: 38.75rem; --tick-r0: 35.375rem; --label-r: 40.4375rem;
+  --knob-r: 36.75rem; --knob: 4.5rem; --axis-r0: 33.75rem; --axis-r1: 41.125rem;
+  --dial-space: 25rem; --gap: 3rem; --story-w: 33.8125rem; --caption-w: none;
+} }
+@media (max-width: 767px) { :root {
+  --pad: 4rem; --text-h2: 2.125rem; --text-h3: 1.75rem; --text-body: 1.0625rem; --text-num: 1.75rem; --text-year: 7.5rem;
+  --step: 15; --cy: 3.25rem;
+  --photo-r: 15.625rem; --rim-r: 16.125rem; --lane-r: 17rem; --lane-w: 0.25rem;
+  --band-in: 16.375rem; --band-out: 18.75rem; --tick-r0: 16.875rem; --era-r0: 16rem; --label-r: 20.1875rem;
+  --knob-r: 17.5625rem; --knob: 4rem; --axis-r0: 14.375rem; --axis-r1: 20.6875rem;
+  --dial-space: 20.25rem; --gap: 2.5rem; --story-w: none; --seg: 0.75rem;
+} }
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body { background: var(--field); color: var(--ink); -webkit-font-smoothing: antialiased; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---------- Section ---------- */
+.ed { position: relative; overflow: clip; background: var(--field); color: var(--ink); font-family: "Sora", system-ui, sans-serif; font-size: var(--text-s); line-height: 1.5; }
+.ed__wrap { position: relative; width: 100%; max-width: calc(var(--max) + 2 * var(--margin)); margin: 0 auto; height: 100vh; height: 100svh; min-height: 40rem; }
+.ed button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.ed :focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+.mono { font-family: "Red Hat Mono", ui-monospace, monospace; letter-spacing: 0.06em; text-transform: uppercase; }
+
+/* stacks: every era variant sits in the same grid cell, only the active one shows */
+.stack { display: grid; }
+.stack > * { grid-area: 1 / 1; }
+.stack > :not(.is-on) { visibility: hidden; opacity: 0; }
+
+/* ---------- Dial · bleed ---------- */
+.dial { position: absolute; left: var(--cx); top: var(--cy); width: 0; height: 0; z-index: 0; }
+.dial > *, .ring > * { position: absolute; }
+.circ { border-radius: 50%; transform: translate(-50%, -50%); left: 0; top: 0; }
+.photo { width: calc(2 * var(--photo-r)); height: calc(2 * var(--photo-r)); overflow: hidden; isolation: isolate; }
+.photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; user-select: none; -webkit-user-drag: none; }
+.photo img:not(.is-on) { visibility: hidden; }
+.photo::after { content: ""; position: absolute; inset: 0; z-index: 9; pointer-events: none; background: linear-gradient(to right, rgba(251, 247, 253, 0.94) 50%, rgba(251, 247, 253, 0) 97%); }
+.rim { width: calc(2 * var(--rim-r) + 1px); height: calc(2 * var(--rim-r) + 1px); border: 1px solid var(--hair); pointer-events: none; }
+.band { width: calc(2 * var(--band-out)); height: calc(2 * var(--band-out)); border: calc(var(--band-out) - var(--band-in)) solid var(--ring); cursor: grab; }
+.lane { width: calc(2 * var(--lane-r) + var(--lane-w)); height: calc(2 * var(--lane-r) + var(--lane-w)); border: var(--lane-w) solid rgba(251, 247, 253, 0.55); pointer-events: none; }
+.ring { left: 0; top: 0; width: 0; height: 0; transform: rotate(calc(var(--rot, calc(var(--dir) * var(--step) * -2)) * 1deg)); pointer-events: none; }
+.ring > * { left: 0; top: 0; transform-origin: 0 50%; }
+.tick { width: calc(var(--band-out) - var(--tick-r0)); height: 2px; margin-top: -1px; background: rgba(251, 247, 253, 0.9);
+  transform: rotate(calc((var(--a0) + var(--dir) * var(--step) * 2 + var(--k) * 2.5) * 1deg)) translateX(var(--tick-r0)); }
+.etick { width: calc(var(--band-out) - var(--era-r0)); height: 2px; margin-top: -1px; background: rgba(40, 21, 47, 0.5);
+  transform: rotate(calc((var(--a0) + var(--dir) * var(--step) * var(--i)) * 1deg)) translateX(var(--era-r0)); }
+.label { transform-origin: 0 0; pointer-events: auto; font: 500 var(--text-s) / 1 "Red Hat Mono", monospace; letter-spacing: 0.04em; color: var(--ink); opacity: var(--lo, 0.62); white-space: nowrap; padding: 1rem 0.5rem;
+  transform: rotate(calc((var(--a0) + var(--dir) * var(--step) * var(--i)) * 1deg)) translateX(var(--label-r)) rotate(calc((var(--a0) * -1) * 1deg)) translate(-50%, -50%); transition: opacity 0.2s; }
+.label.is-here { --lo: 0; visibility: hidden; }
+.axis { left: var(--axis-r0); top: -1px; width: calc(var(--axis-r1) - var(--axis-r0)); height: 2px; background: var(--ink); pointer-events: none; }
+.knob { left: var(--knob-r); top: 0; width: var(--knob); height: var(--knob); margin: calc(var(--knob) / -2) 0 0 calc(var(--knob) / -2); border-radius: 50%; background: var(--accent); color: var(--on-accent);
+  display: grid; place-items: center; cursor: grab; touch-action: none; z-index: 2; }
+.knob__in { display: grid; place-items: center; width: 100%; height: 100%; border-radius: 50%; transform: scale(var(--ks, 1)); background: var(--accent); }
+.knob svg { width: 0.75rem; height: 1.5rem; }
+.knob .h { display: none; }
+.is-dragging, .is-dragging * { cursor: grabbing !important; }
+
+/* ---------- Head / year / story / controls / caption (desktop: placed on the stage) ---------- */
+.head { position: absolute; top: var(--pad); right: var(--margin); z-index: 2; display: flex; flex-direction: column; gap: 0.75rem; align-items: flex-end; text-align: right; }
+.h2 { margin: 0; font-weight: 400; font-size: var(--text-h2); line-height: 1; letter-spacing: -0.03em; }
+.meta { margin: 0; color: var(--muted); font-weight: 500; }
+.meta > span, .caption > span { display: block; }
+.year { position: absolute; right: calc(var(--margin) - 0.13em); top: var(--cy); margin-top: -0.47em; z-index: 1; display: flex; font-weight: 300; font-size: var(--text-year); line-height: 1; letter-spacing: -0.04em; user-select: none; }
+.yr { position: relative; display: block; height: 1em; clip-path: inset(0 -0.5em); }
+.yr__s { display: block; transform: translateY(calc(var(--d, 0) * -1em)); }
+.yr__s > span { display: block; height: 1em; text-align: center; }
+.story { position: absolute; left: var(--margin); top: var(--cy); transform: translateY(-50%); width: var(--story-w); z-index: 2; }
+@media (max-width: 1023px) { .story { width: auto; max-width: var(--story-w); } }
+.era { display: flex; flex-direction: column; gap: 1.25rem; }
+.h3 { margin: 0; font-weight: 400; font-size: var(--text-h3); line-height: 1.04; letter-spacing: -0.025em; }
+.body { margin: 0; font-weight: 300; font-size: var(--text-body); line-height: 1.52; color: rgba(40, 21, 47, 0.86); }
+.stats { display: flex; gap: 2.5rem; padding-top: 1.25rem; margin: 0; }
+.stat { display: flex; flex-direction: column; gap: 0.25rem; margin: 0; }
+.stat dd { margin: 0; font-weight: 300; font-size: var(--text-num); line-height: 1; letter-spacing: -0.04em; white-space: nowrap; }
+.stat dt { color: var(--muted); }
+.caption { position: absolute; left: var(--margin); bottom: var(--pad); z-index: 2; margin: 0; max-width: var(--caption-w); color: var(--muted); font-weight: 400; }
+.controls { position: absolute; right: var(--margin); bottom: var(--pad); z-index: 2; display: flex; align-items: center; gap: var(--ctrl-gap); }
+.progress { display: flex; align-items: center; gap: 1rem; }
+.counter { font-weight: 500; white-space: nowrap; }
+.segs { display: flex; }
+.seg { position: relative; width: calc(var(--seg) + 0.5rem); height: 2.75rem; display: grid; align-items: center; justify-items: start; }
+.seg:last-child { width: var(--seg); }
+.seg i { position: relative; display: block; width: var(--seg); height: 2px; background: rgba(40, 21, 47, 0.22); transform: scaleY(var(--sy, 1)); transition: transform 0.25s cubic-bezier(.3,.7,.4,1), background-color 0.25s; }
+.seg.is-past i { background: rgba(40, 21, 47, 0.6); }
+.seg b { position: absolute; inset: 0; background: var(--accent); transform-origin: 0 50%; transform: scaleX(0); }
+.seg.is-on b { transform: scaleX(var(--fill, 1)); }
+.arrows { display: flex; gap: 0.75rem; }
+.arrow { position: relative; width: 3.5rem; height: 3.5rem; border-radius: 50%; display: grid; place-items: center; isolation: isolate; }
+.arrow::before { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px solid rgba(40, 21, 47, 0.3); }
+.arrow::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: var(--ink); transform: scale(var(--fs, 0)); z-index: -1; }
+.arrow__clip { position: relative; width: 0.75rem; height: 0.75rem; overflow: hidden; color: var(--ink); transition: color 0.2s; }
+.arrow__clip svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.arrow.is-hot .arrow__clip { color: var(--field); }
+
+/* ---------- ≤1023: dial on top as an arc, content in a column ---------- */
+@media (max-width: 1023px) {
+  .ed__wrap { height: auto; min-height: 0; display: flex; flex-direction: column; padding: var(--pad) var(--margin); }
+  .head { position: relative; top: auto; right: auto; align-items: flex-start; text-align: left; min-height: var(--dial-space); pointer-events: none; }   /* the dome under the title stays swipeable */
+  .year { position: relative; right: auto; top: auto; margin: 0 auto; }
+  .story { position: relative; left: auto; top: auto; transform: none; margin-top: var(--gap); }
+  .controls { position: relative; right: auto; bottom: auto; margin-top: var(--gap); justify-content: space-between; }
+  .caption { position: relative; left: auto; bottom: auto; margin-top: 1.5rem; }
+  .axis { left: -1px; top: var(--axis-r0); width: 2px; height: calc(var(--axis-r1) - var(--axis-r0)); }
+  .knob { left: 0; top: var(--knob-r); }
+  .knob svg { width: 1.5rem; height: 0.75rem; }
+  .knob .v { display: none; } .knob .h { display: block; }
+  .dial { touch-action: pan-y; }
+}
+
+@media (max-width: 359px) { .counter { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); } }   /* 320: the segments carry the position */
+@media (prefers-reduced-motion: reduce) { .label, .seg i { transition: none; } }
+@font-face{font-family:Geist;src:url('/assets/geist-v5.woff2') format('woff2');font-weight:100 900;font-display:swap}html{font-family:Geist,sans-serif}body{overflow-x:clip}button,a{touch-action:manipulation}.ed{font-family:Geist,sans-serif}.mono{font-family:ui-monospace,monospace}.year .yr:nth-child(-n+2){display:none}.photo::after{background:linear-gradient(to right,rgba(251,247,253,.65) 55%,rgba(251,247,253,.15) 100%)}.year{right:var(--margin)}.story{padding:28px;background:#fbf7fd;border:1px solid #e8dceb;border-radius:16px;box-shadow:0 12px 40px #28152f0a}.body{color:#3d2946;font-weight:400}.h3,.stat dd{color:#28152f}.meta,.caption,.stat dt{color:#4f365b}.head .h2{font-family:Baskervville,Georgia,serif;font-weight:400}.caption{background:#fbf7fd;padding:8px 12px;border-radius:4px}@media(max-width:1023px){.head::before{content:"";position:absolute;z-index:-1;inset:-35px -20px auto;height:185px;background:linear-gradient(#fbf7fd 10%,#fbf7fdf5 60%,#fbf7fd00)}.caption{padding:0}}@media(max-width:1023px){.story{padding:0;background:transparent;border:0;box-shadow:none}}.ed__wrap{height:780px;min-height:0}.head{max-width:42%}.head .h2{font-size:clamp(32px,3.5vw,54px)}@media(min-width:1700px){.ed__wrap{height:950px}}@media(max-width:1023px){.ed__wrap{height:auto}.head{max-width:none}}.pause-control{position:absolute;right:var(--margin);bottom:8px;background:transparent!important;font-size:11px!important;padding:8px!important;z-index:10}@media(max-width:767px){.ed__wrap{padding-top:35px;padding-bottom:50px}.head{min-height:350px}.year{font-size:100px}.controls{gap:8px}.caption{font-size:10px}.stats{gap:24px}}</style>
+</head>
+<body>
+<section class="ed" id="era-dial" aria-labelledby="ed-h">
+  <div class="ed__wrap">
+    <div class="dial" data-dial="">
+      <div class="circ photo" aria-hidden="true">
+        <img data-i="0" src="/assets/pexels-6407590.webp" alt="Contactless payment" draggable="false">
+        <img data-i="1" src="/assets/pexels-3783096.webp" alt="Mobile account access in the city" draggable="false">
+        <img data-i="2" src="/assets/pexels-3885589.webp" alt="Everyday account access while travelling" draggable="false" class="is-on">
+        <img data-i="3" src="/assets/pexels-3885491.webp" alt="Mobile access on the move" draggable="false">
+        <img data-i="4" src="/assets/pexels-16340957.webp" alt="Using a phone away from home" draggable="false">
+        <img data-i="5" src="/assets/pexels-7242751.webp" alt="Everyday retail spending" draggable="false">
+      </div>
+      <div class="circ rim" aria-hidden="true"></div>
+      <div class="circ band" aria-hidden="true"></div>
+      <div class="circ lane" aria-hidden="true"></div>
+      <div class="ring" data-ring="">
+        <i class="tick" style="--k:-72"></i><i class="tick" style="--k:-71"></i><i class="tick" style="--k:-70"></i><i class="tick" style="--k:-69"></i><i class="tick" style="--k:-68"></i><i class="tick" style="--k:-67"></i><i class="tick" style="--k:-66"></i><i class="tick" style="--k:-65"></i><i class="tick" style="--k:-64"></i><i class="tick" style="--k:-63"></i><i class="tick" style="--k:-62"></i><i class="tick" style="--k:-61"></i><i class="tick" style="--k:-60"></i><i class="tick" style="--k:-59"></i><i class="tick" style="--k:-58"></i><i class="tick" style="--k:-57"></i><i class="tick" style="--k:-56"></i><i class="tick" style="--k:-55"></i><i class="tick" style="--k:-54"></i><i class="tick" style="--k:-53"></i><i class="tick" style="--k:-52"></i><i class="tick" style="--k:-51"></i><i class="tick" style="--k:-50"></i><i class="tick" style="--k:-49"></i><i class="tick" style="--k:-48"></i><i class="tick" style="--k:-47"></i><i class="tick" style="--k:-46"></i><i class="tick" style="--k:-45"></i><i class="tick" style="--k:-44"></i><i class="tick" style="--k:-43"></i><i class="tick" style="--k:-42"></i><i class="tick" style="--k:-41"></i><i class="tick" style="--k:-40"></i><i class="tick" style="--k:-39"></i><i class="tick" style="--k:-38"></i><i class="tick" style="--k:-37"></i><i class="tick" style="--k:-36"></i><i class="tick" style="--k:-35"></i><i class="tick" style="--k:-34"></i><i class="tick" style="--k:-33"></i><i class="tick" style="--k:-32"></i><i class="tick" style="--k:-31"></i><i class="tick" style="--k:-30"></i><i class="tick" style="--k:-29"></i><i class="tick" style="--k:-28"></i><i class="tick" style="--k:-27"></i><i class="tick" style="--k:-26"></i><i class="tick" style="--k:-25"></i><i class="tick" style="--k:-24"></i><i class="tick" style="--k:-23"></i><i class="tick" style="--k:-22"></i><i class="tick" style="--k:-21"></i><i class="tick" style="--k:-20"></i><i class="tick" style="--k:-19"></i><i class="tick" style="--k:-18"></i><i class="tick" style="--k:-17"></i><i class="tick" style="--k:-16"></i><i class="tick" style="--k:-15"></i><i class="tick" style="--k:-14"></i><i class="tick" style="--k:-13"></i><i class="tick" style="--k:-12"></i><i class="tick" style="--k:-11"></i><i class="tick" style="--k:-10"></i><i class="tick" style="--k:-9"></i><i class="tick" style="--k:-8"></i><i class="tick" style="--k:-7"></i><i class="tick" style="--k:-6"></i><i class="tick" style="--k:-5"></i><i class="tick" style="--k:-4"></i><i class="tick" style="--k:-3"></i><i class="tick" style="--k:-2"></i><i class="tick" style="--k:-1"></i><i class="tick" style="--k:0"></i><i class="tick" style="--k:1"></i><i class="tick" style="--k:2"></i><i class="tick" style="--k:3"></i><i class="tick" style="--k:4"></i><i class="tick" style="--k:5"></i><i class="tick" style="--k:6"></i><i class="tick" style="--k:7"></i><i class="tick" style="--k:8"></i><i class="tick" style="--k:9"></i><i class="tick" style="--k:10"></i><i class="tick" style="--k:11"></i><i class="tick" style="--k:12"></i><i class="tick" style="--k:13"></i><i class="tick" style="--k:14"></i><i class="tick" style="--k:15"></i><i class="tick" style="--k:16"></i><i class="tick" style="--k:17"></i><i class="tick" style="--k:18"></i><i class="tick" style="--k:19"></i><i class="tick" style="--k:20"></i><i class="tick" style="--k:21"></i><i class="tick" style="--k:22"></i><i class="tick" style="--k:23"></i><i class="tick" style="--k:24"></i><i class="tick" style="--k:25"></i><i class="tick" style="--k:26"></i><i class="tick" style="--k:27"></i><i class="tick" style="--k:28"></i><i class="tick" style="--k:29"></i><i class="tick" style="--k:30"></i><i class="tick" style="--k:31"></i><i class="tick" style="--k:32"></i><i class="tick" style="--k:33"></i><i class="tick" style="--k:34"></i><i class="tick" style="--k:35"></i><i class="tick" style="--k:36"></i><i class="tick" style="--k:37"></i><i class="tick" style="--k:38"></i><i class="tick" style="--k:39"></i><i class="tick" style="--k:40"></i><i class="tick" style="--k:41"></i><i class="tick" style="--k:42"></i><i class="tick" style="--k:43"></i><i class="tick" style="--k:44"></i><i class="tick" style="--k:45"></i><i class="tick" style="--k:46"></i><i class="tick" style="--k:47"></i><i class="tick" style="--k:48"></i><i class="tick" style="--k:49"></i><i class="tick" style="--k:50"></i><i class="tick" style="--k:51"></i><i class="tick" style="--k:52"></i><i class="tick" style="--k:53"></i><i class="tick" style="--k:54"></i><i class="tick" style="--k:55"></i><i class="tick" style="--k:56"></i><i class="tick" style="--k:57"></i><i class="tick" style="--k:58"></i><i class="tick" style="--k:59"></i><i class="tick" style="--k:60"></i><i class="tick" style="--k:61"></i><i class="tick" style="--k:62"></i><i class="tick" style="--k:63"></i><i class="tick" style="--k:64"></i><i class="tick" style="--k:65"></i><i class="tick" style="--k:66"></i><i class="tick" style="--k:67"></i><i class="tick" style="--k:68"></i><i class="tick" style="--k:69"></i><i class="tick" style="--k:70"></i><i class="tick" style="--k:71"></i>
+        <i class="etick" style="--i:0"></i><i class="etick" style="--i:1"></i><i class="etick" style="--i:2"></i><i class="etick" style="--i:3"></i><i class="etick" style="--i:4"></i><i class="etick" style="--i:5"></i>
+        <button class="label" style="--i:0" data-go="0" aria-label="Step 1: Own your account">01</button>
+        <button class="label" style="--i:1" data-go="1" aria-label="Step 2: Bring USDC with you">02</button>
+        <button class="label is-here" style="--i:2" data-go="2" aria-label="Step 3: Keep one card" tabindex="-1">03</button>
+        <button class="label" style="--i:3" data-go="3" aria-label="Step 4: Reload with two exits">04</button>
+        <button class="label" style="--i:4" data-go="4" aria-label="Step 5: Set your boundaries">05</button>
+        <button class="label" style="--i:5" data-go="5" aria-label="Step 6: Keep a clear record">06</button>
+      </div>
+      <i class="axis" aria-hidden="true"></i>
+      <div class="knob" role="slider" tabindex="0" aria-label="Choose an account step" aria-valuemin="1" aria-valuemax="6" aria-valuenow="3" aria-valuetext="Step 03 · Keep one card" data-knob="">
+        <span class="knob__in">
+          <svg class="v" viewBox="0 0 12 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M0 6L6 0L12 6"></path><path d="M0 18L6 24L12 18"></path></svg>
+          <svg class="h" viewBox="0 0 24 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 0L0 6L6 12"></path><path d="M18 0L24 6L18 12"></path></svg>
+        </span>
+      </div>
+    </div>
+
+    <header class="head">
+      <h2 class="h2" id="ed-h">Control, at every step.</h2>
+      <p class="meta mono stack" data-lines="meta">
+        <span>STEP 01 OF 06 · YOUR EVERYDAY</span>
+        <span>STEP 02 OF 06 · YOUR EVERYDAY</span>
+        <span class="is-on">STEP 03 OF 06 · YOUR EVERYDAY</span>
+        <span>STEP 04 OF 06 · YOUR EVERYDAY</span>
+        <span>STEP 05 OF 06 · YOUR EVERYDAY</span>
+        <span>STEP 06 OF 06 · YOUR EVERYDAY</span>
+      </p>
+    </header>
+
+    <div class="year" aria-hidden="true" data-year="">
+      <span class="yr"><span class="yr__s" style="--d:2"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></span></span><span class="yr"><span class="yr__s" style="--d:0"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></span></span><span class="yr"><span class="yr__s" style="--d:0"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></span></span><span class="yr"><span class="yr__s" style="--d:1"><span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span></span></span>
+    </div>
+    <p class="sr-only" aria-live="polite" data-live="">Step 03 · Keep one card</p>
+
+    <div class="story stack" data-story="">
+      <article class="era" data-year="0001">
+        <h3 class="h3">Own your account</h3>
+        <p class="body">Use a passkey to control your USDC account on Elysium. Add a second passkey or an optional guardian for recovery. Zelto has no recovery authority.</p>
+        <dl class="stats"><div class="stat"><dd>1</dd><dt>account you control</dt></div><div class="stat"><dd>0</dd><dt>custody handed over</dt></div></dl>
+      </article>
+      <article class="era" data-year="0002">
+        <h3 class="h3">Bring USDC with you</h3>
+        <p class="body">Fund from Base, Arbitrum, Ethereum, or HyperEVM. Review your route before you confirm. Your Elysium balance stays separate from card spending.</p>
+        <dl class="stats"><div class="stat"><dd>4</dd><dt>supported origins</dt></div><div class="stat"><dd>USDC</dd><dt>your account balance</dt></div></dl>
+      </article>
+      <article class="era is-on" data-year="0003">
+        <h3 class="h3">Keep one card</h3>
+        <p class="body">One reloadable virtual card stays with your account. Use it for everyday spending and keep the same card as you add funds.</p>
+        <dl class="stats"><div class="stat"><dd>1</dd><dt>card per account</dt></div><div class="stat"><dd>2</dd><dt>separate balances</dt></div></dl>
+      </article>
+      <article class="era" data-year="0004">
+        <h3 class="h3">Reload with two exits</h3>
+        <p class="body">Your amount and fee enter escrow. A filled order settles to your card; an unfilled order is refundable to your account after fifteen minutes.</p>
+        <dl class="stats"><div class="stat"><dd>15</dd><dt>minute deadline</dt></div><div class="stat"><dd>2</dd><dt>defined outcomes</dt></div></dl>
+      </article>
+      <article class="era" data-year="0005">
+        <h3 class="h3">Set your boundaries</h3>
+        <p class="body">Choose your floor, target, daily cap, and maximum reload. Permission applies only to your card. Freeze the card to revoke automatic reload access.</p>
+        <dl class="stats"><div class="stat"><dd>90</dd><dt>day maximum permission</dt></div><div class="stat"><dd>1</dd><dt>tap to freeze</dt></div></dl>
+      </article>
+      <article class="era" data-year="0006">
+        <h3 class="h3">Keep a clear record</h3>
+        <p class="body">Review account events, card activity, fees, and weekly USDC cashback together. Filter by month and keep a CSV statement for your records.</p>
+        <dl class="stats"><div class="stat"><dd>7</dd><dt>day reward cycle</dt></div><div class="stat"><dd>CSV</dd><dt>monthly statements</dt></div></dl>
+      </article>
+    </div>
+
+    <div class="controls">
+      <div class="progress">
+        <span class="counter mono" data-counter="">03 / 06</span>
+        <div class="segs" role="group" aria-label="Steps">
+          <button class="seg is-past" data-go="0" aria-label="Step 1: Own your account"><i><b></b></i></button>
+          <button class="seg is-past" data-go="1" aria-label="Step 2: Bring USDC with you"><i><b></b></i></button>
+          <button class="seg is-on" data-go="2" aria-label="Step 3: Keep one card" aria-current="step"><i><b></b></i></button>
+          <button class="seg" data-go="3" aria-label="Step 4: Reload with two exits"><i><b></b></i></button>
+          <button class="seg" data-go="4" aria-label="Step 5: Set your boundaries"><i><b></b></i></button>
+          <button class="seg" data-go="5" aria-label="Step 6: Keep a clear record"><i><b></b></i></button>
+        </div>
+      </div>
+      <div class="arrows">
+        <button class="arrow" data-step="-1" aria-label="Previous step"><span class="arrow__clip"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M11 6H1M1 6L5 2M1 6L5 10"></path></svg></span></button>
+        <button class="arrow" data-step="1" aria-label="Next step"><span class="arrow__clip"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M1 6H11M11 6L7 2M11 6L7 10"></path></svg></span></button>
+      </div>
+    </div>
+
+    <p class="caption mono stack" data-lines="caption">
+      <span>01 · Own your account</span>
+      <span>02 · Bring USDC with you</span>
+      <span class="is-on">03 · Keep one card</span>
+      <span>04 · Reload with two exits</span>
+      <span>05 · Set your boundaries</span>
+      <span>06 · Keep a clear record</span>
+    </p>
+  </div>
+</section>
+
+<script>
+(() => {
+  /* ---------- Constants ---------- */
+  const CFG = {
+    start: 2,              // era index shown first (2001)
+    autoplay: 4000,        // ms per era in the cover loop
+    wheelGap: 600,         // ms between wheel steps
+    photoMs: 700,          // circular mask
+    lineOut: 180, lineIn: 420, lineGap: 80,
+    countMs: 900,
+    digitGap: 40,          // odometer stagger, right to left
+    knobHover: 1.08,
+  };
+  const pauseButton=document.createElement('button');pauseButton.className='pause-control';pauseButton.textContent='Pause motion';pauseButton.setAttribute('aria-pressed','false');document.querySelector('.ed__wrap').append(pauseButton);pauseButton.onclick=()=>{pause.user=!pause.user;pauseButton.textContent=pause.user?'Play motion':'Pause motion';pauseButton.setAttribute('aria-pressed',String(pause.user));wake();};
+  const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const MOUSE = matchMedia('(hover: hover) and (pointer: fine)');
+
+  /* ---------- Spring (react-spring physics: semi-implicit Euler, 240 Hz) ---------- */
+  const PRESETS = { default: [170, 26], gentle: [120, 14], wobbly: [180, 12], stiff: [210, 20], slow: [280, 60], arrow: [210, 22] };
+  const live = new Set(); let raf = 0, last = 0;
+  const pause = { hover: false, focus: false, drag: false, off: true, hidden: document.hidden, user: false };
+  let fill = 0;
+  const playing = () => !REDUCED && !Object.values(pause).some(Boolean);
+  function tick(now) {
+    const dt = Math.min((now - (last || now)) / 1000, 1 / 20); last = now;
+    for (const s of live) s.step(dt);
+    for (const f of frames) f(dt * 1000, now);
+    raf = (live.size || frames.size > 1 || playing()) ? requestAnimationFrame(tick) : (last = 0, 0);
+  }
+  const wake = () => { if (!raf) raf = requestAnimationFrame(tick); };
+  const frames = new Set();
+  function spring(value, preset = 'default', onUpdate = () => {}) {
+    const s = { value, target: value, v: 0, k: 0, c: 0, onUpdate,
+      to(target, p = preset) { [s.k, s.c] = PRESETS[p]; s.target = target;
+        if (REDUCED) { s.value = target; s.v = 0; s.onUpdate(s.value); return s; }
+        live.add(s); wake(); return s; },
+      jump(v) { s.value = s.target = v; s.v = 0; live.delete(s); s.onUpdate(v); return s; },
+      step(dt) { const h = 1 / 240; let n = Math.max(1, Math.round(dt / h));
+        while (n--) { const a = -s.k * (s.value - s.target) - s.c * s.v; s.v += a * h; s.value += s.v * h; }
+        if (Math.abs(s.v) < 0.001 && Math.abs(s.value - s.target) < 0.0001) { s.value = s.target; s.v = 0; live.delete(s); }
+        s.onUpdate(s.value); } };
+    [s.k, s.c] = PRESETS[preset];
+    return s;
+  }
+
+  /* ---------- Elements ---------- */
+  const root = document.getElementById('era-dial');
+  const dial = root.querySelector('[data-dial]');
+  const ring = root.querySelector('[data-ring]');
+  const knob = root.querySelector('[data-knob]');
+  const knobIn = knob.querySelector('.knob__in');
+  const band = root.querySelector('.band');
+  const photos = [...root.querySelectorAll('.photo img')];
+  const labels = [...ring.querySelectorAll('.label')];
+  const segs = [...root.querySelectorAll('.seg')];
+  const eras = [...root.querySelectorAll('[data-story] .era')];
+  const metas = [...root.querySelectorAll('[data-lines="meta"] > span')];
+  const caps = [...root.querySelectorAll('[data-lines="caption"] > span')];
+  const counter = root.querySelector('[data-counter]');
+  const liveEl = root.querySelector('[data-live]');
+  const cols = [...root.querySelectorAll('.yr')];
+  const N = eras.length;
+  const years = eras.map(e => e.dataset.year);
+
+  /* ---------- Geometry (read from the CSS of the current range) ---------- */
+  let G = {};
+  function geo() {
+    const cs = getComputedStyle(root);
+    const num = v => parseFloat(cs.getPropertyValue(v));
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    G = { a0: num('--a0'), dir: num('--dir'), step: num('--step'), rem,
+      bandIn: num('--band-in') * rem, bandOut: num('--band-out') * rem, mobile: num('--dir') < 0 };
+  }
+  const center = () => { const r = dial.getBoundingClientRect(); return [r.left, r.top]; };
+
+  /* ---------- Year odometer: one 0–9 column per digit, width follows the digit ---------- */
+  let widths = [];
+  function measure() {
+    const probe = cols[2].querySelector('.yr__s');
+    widths = [...probe.children].map(s => { const r = document.createRange(); r.selectNodeContents(s); return r.getBoundingClientRect().width; });
+  }
+  const digitSprings = cols.map((col, j) => {
+    const s = col.querySelector('.yr__s');
+    return spring(+years[CFG.start][j], 'default', v => {
+      s.style.setProperty('--d', v);
+      if (widths.length) { const a = Math.max(0, Math.min(9, Math.floor(v))), b = Math.min(9, a + 1), t = v - a;
+        col.style.width = (widths[a] + (widths[b] - widths[a]) * t) + 'px'; }
+    });
+  });
+  function setYear(i) {
+    const y = years[i]; let k = 0;
+    for (let j = 3; j >= 0; j--) {
+      const d = +y[j]; const s = digitSprings[j];
+      if (s.target === d) continue;
+      if (REDUCED) { s.jump(d); continue; }
+      setTimeout(() => s.to(d), k++ * CFG.digitGap);
+    }
+  }
+
+  /* ---------- Lines: old ones leave upwards, new ones rise in, 80 ms apart ---------- */
+  function swap(list, from, to, order) {
+    const a = list[from], b = list[to];
+    if (!b || a === b) return;
+    const kill = el => { el.getAnimations({ subtree: true }).forEach(x => x.cancel()); el.style.visibility = el.style.opacity = ''; };
+    list.forEach(el => { kill(el); if (el !== b) el.classList.remove('is-on'); });
+    b.classList.add('is-on');
+    if (REDUCED) return;
+    const partsA = a.matches('.era') ? [...a.children] : [a];
+    const partsB = b.matches('.era') ? [...b.children] : [b];
+    a.style.visibility = 'visible'; a.style.opacity = 1;
+    partsA.forEach((p, n) => p.animate([{ transform: 'none', opacity: 1 }, { transform: 'translateY(-1rem)', opacity: 0 }],
+      { duration: CFG.lineOut, delay: (order + n) * CFG.lineGap * 0.25, easing: 'cubic-bezier(.5,0,.75,0)', fill: 'forwards' }));
+    const outEnd = CFG.lineOut + (order + partsA.length) * CFG.lineGap * 0.25;
+    setTimeout(() => { if (!a.classList.contains('is-on')) kill(a); }, outEnd + 20);
+    partsB.forEach((p, n) => p.animate([{ transform: 'translateY(1rem)', opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: CFG.lineIn, delay: CFG.lineOut * 0.8 + (order + n) * CFG.lineGap, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' }));
+  }
+
+  /* ---------- Stats count up to their value ---------- */
+  function count(era) {
+    era.querySelectorAll('dd').forEach(dd => {
+      const full = dd.dataset.v || (dd.dataset.v = dd.textContent);
+      const m = full.match(/([−-]?)([\d,]+(?:\.\d+)?)/); if (!m || REDUCED) { dd.textContent = full; return; }
+      const goal = parseFloat(m[2].replace(/,/g, '')); const comma = m[2].includes(',');
+      const pre = full.slice(0, m.index), post = full.slice(m.index + m[0].length);
+      let t0;
+      const f = (dt, now) => { t0 ??= now + 120; const t = Math.min(1, Math.max(0, (now - t0) / CFG.countMs)); const e = 1 - Math.pow(1 - t, 3);
+        const v = Math.round(goal * e); const s = comma ? v.toLocaleString('en-US') : String(v);
+        dd.textContent = pre + (v ? m[1] : '') + s + post; if (t >= 1) { dd.textContent = full; frames.delete(f); } };
+      frames.add(f); wake();
+    });
+  }
+
+  /* ---------- Photo: the new era opens as a circle from the dial's centre ---------- */
+  let z = 1;
+  function photo(from, to) {
+    const b = photos[to]; const a = photos[from];
+    b.classList.add('is-on'); b.style.zIndex = ++z;
+    if (REDUCED) { photos.forEach(p => p !== b && p.classList.remove('is-on')); return; }
+    b.getAnimations().forEach(x => x.cancel());
+    const an = b.animate([{ clipPath: 'circle(0% at 50% 50%)' }, { clipPath: 'circle(71% at 50% 50%)' }], { duration: CFG.photoMs, easing: 'cubic-bezier(.65,0,.35,1)' });
+    an.onfinish = () => { if (active === to) photos.forEach(p => p !== b && p.classList.remove('is-on')); };
+  }
+
+  /* ---------- State ---------- */
+  let active = CFG.start;
+  function setActive(i, quiet) {
+    if (i === active) return;
+    if (!quiet) liveEl.textContent = years[i] + ' · ' + eras[i].querySelector('.h3').textContent;   // the loop changes eras silently
+    const from = active; active = i;
+    setYear(i); photo(from, i);
+    swap(metas, from, i, 3); swap(eras, from, i, 0); swap(caps, from, i, 4);
+    count(eras[i]);
+    segs.forEach((s, n) => { s.classList.toggle('is-on', n === i); s.classList.toggle('is-past', n < i); n === i ? s.setAttribute('aria-current', 'step') : s.removeAttribute('aria-current'); });
+    labels.forEach((l, n) => { l.classList.toggle('is-here', n === i); l.tabIndex = n === i ? -1 : 0; });
+    counter.textContent = String(i + 1).padStart(2, '0') + ' / ' + String(N).padStart(2, '0');
+    knob.setAttribute('aria-valuenow', i + 1);
+    knob.setAttribute('aria-valuetext', years[i] + ' · ' + eras[i].querySelector('.h3').textContent);
+    fill = 0;
+  }
+
+  /* ---------- The ring: pos is the era position (0…5), the ring turns −dir × step × pos ---------- */
+  const pos = spring(CFG.start, 'gentle', v => {
+    ring.style.setProperty('--rot', -G.dir * G.step * v);
+    labels.forEach((l, n) => { const d = Math.abs(n - v); l.style.setProperty('--lo', (0.62 * Math.min(1, Math.max(0, (d - 0.25) / 0.5))).toFixed(3)); });
+    const i = Math.round(Math.max(0, Math.min(N - 1, v)));
+    if (dragging || pos.target === i || Math.abs(v - pos.target) < 0.5) setActive(i);
+  });
+  function go(i, preset = 'gentle', quiet = false) {
+    i = (i + N) % N;
+    const far = Math.abs(i - pos.target) > 1.5;
+    pos.to(i, far ? 'slow' : preset);
+    setActive(i, quiet);   // buttons, labels, keys and the loop switch the content at once; the ring catches up
+  }
+
+  /* ---------- Drag the knob or the ring (angle around the dial's centre) ---------- */
+  let dragging = false, drag = null;
+  const angleAt = (x, y) => { const [cx, cy] = center(); return Math.atan2(y - cy, x - cx) * 180 / Math.PI; };
+  function onDown(e) {
+    if (e.button > 0 || e.target.closest('.label')) return;
+    const [cx, cy] = center(); const r = Math.hypot(e.clientX - cx, e.clientY - cy);
+    const onKnob = knob.contains(e.target);
+    const inRing = r > G.bandIn - 24 && r < G.bandOut + 24;
+    const onPhoto = G.mobile && r < G.bandIn;
+    if (!onKnob && !inRing && !onPhoto) return;
+    drag = { id: e.pointerId, a: angleAt(e.clientX, e.clientY), p: pos.value, x: e.clientX, y: e.clientY, moved: false };
+    dial.setPointerCapture(e.pointerId);
+  }
+  function onMove(e) {
+    if (!drag && isMouse(e)) {   // the ring itself shows a grab cursor; the photo inside it does not
+      const [cx, cy] = center(); const r = Math.hypot(e.clientX - cx, e.clientY - cy);
+      band.style.cursor = (r > G.bandIn - 24 && r < G.bandOut + 24) ? 'grab' : 'default';
+    }
+    if (!drag || e.pointerId !== drag.id) return;
+    if (!drag.moved) {
+      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 4) return;
+      drag.moved = true; dragging = true; root.classList.add('is-dragging'); knobScale.to(CFG.knobHover, 'stiff'); pause.drag = true;
+    }
+    let d = angleAt(e.clientX, e.clientY) - drag.a; d = ((d + 540) % 360) - 180;
+    let p = drag.p - G.dir * d / G.step;
+    if (p < 0) p = p * 0.35; if (p > N - 1) p = N - 1 + (p - N + 1) * 0.35;   // rubber band past the first and last era
+    pos.to(p, 'stiff');
+    stopAuto(e);
+  }
+  function onUp(e) {
+    if (!drag || e.pointerId !== drag.id) return;
+    const wasDrag = drag.moved; drag = null;
+    if (wasDrag) {
+      dragging = false; root.classList.remove('is-dragging'); pause.drag = false;
+      const v = pos.value + pos.v * 0.12;
+      go(Math.round(Math.max(0, Math.min(N - 1, v))));
+      if (!hoverKnob) knobScale.to(1, 'stiff');
+      suppress = true; setTimeout(() => suppress = false, 0);
+    }
+  }
+  let suppress = false;
+  dial.addEventListener('pointerdown', onDown);
+  dial.addEventListener('pointermove', onMove);
+  dial.addEventListener('pointerup', onUp);
+  dial.addEventListener('pointercancel', e => { if (drag && drag.moved) onUp(e); drag = null; });
+  dial.addEventListener('click', e => { if (suppress) e.preventDefault(); }, true);
+  labels.forEach(l => l.addEventListener('click', e => { go(+l.dataset.go); stopAuto(e); }));
+
+  /* ---------- Wheel over the dial: one notch = one era ---------- */
+  let wheelAt = 0;
+  dial.addEventListener('wheel', e => { if(!e.altKey)return;
+    if (G.mobile) return;
+    const d = Math.sign(e.deltaY || e.deltaX); if (!d) return;
+    const next = pos.target + d; if (next < 0 || next > N - 1) return;   // at the ends the page scrolls on
+    e.preventDefault();
+    const now = performance.now(); if (now - wheelAt < CFG.wheelGap) return; wheelAt = now;
+    go(next); stopAuto(e);
+  }, { passive: false });
+
+  /* ---------- Keyboard on the knob ---------- */
+  knob.addEventListener('keydown', e => {
+    const k = e.key; let t = null;
+    if (k === 'ArrowRight' || k === 'ArrowDown') t = Math.min(N - 1, pos.target + 1);
+    if (k === 'ArrowLeft' || k === 'ArrowUp') t = Math.max(0, pos.target - 1);
+    if (k === 'Home') t = 0; if (k === 'End') t = N - 1;
+    if (t === null) return; e.preventDefault(); go(t); stopAuto(e);
+  });
+
+  /* ---------- Buttons ---------- */
+  root.querySelectorAll('[data-step]').forEach(b => b.addEventListener('click', e => { go(pos.target + +b.dataset.step); stopAuto(e); }));
+  segs.forEach(s => s.addEventListener('click', e => { go(+s.dataset.go); stopAuto(e); }));
+
+  /* ---------- Hover (mouse only; the same on keyboard focus) ---------- */
+  const knobScale = spring(1, 'stiff', v => knobIn.style.setProperty('--ks', v));
+  let hoverKnob = false;
+  const isMouse = e => MOUSE.matches && e.pointerType === 'mouse';
+  knob.addEventListener('pointerenter', e => { if (!isMouse(e)) return; hoverKnob = true; knobScale.to(CFG.knobHover, 'stiff'); });
+  knob.addEventListener('pointerleave', e => { if (!isMouse(e)) return; hoverKnob = false; if (!dragging) knobScale.to(1, 'stiff'); });
+  knob.addEventListener('focus', () => { if (knob.matches(':focus-visible')) knobScale.to(CFG.knobHover, 'stiff'); });
+  knob.addEventListener('blur', () => { if (!hoverKnob) knobScale.to(1, 'stiff'); });
+
+  labels.forEach(l => {
+    const on = () => l.style.opacity = 1, off = () => l.style.opacity = '';
+    l.addEventListener('pointerenter', e => isMouse(e) && on()); l.addEventListener('pointerleave', e => isMouse(e) && off());
+    l.addEventListener('focus', () => l.matches(':focus-visible') && on()); l.addEventListener('blur', off);
+  });
+  segs.forEach(s => {
+    const i = s.querySelector('i'); const on = () => i.style.setProperty('--sy', 2), off = () => i.style.removeProperty('--sy');
+    s.addEventListener('pointerenter', e => isMouse(e) && on()); s.addEventListener('pointerleave', e => isMouse(e) && off());
+    s.addEventListener('focus', () => s.matches(':focus-visible') && on()); s.addEventListener('blur', off);
+  });
+
+  // Prev / Next: the circle fills with ink, the arrow leaves in its direction while a copy slides in from the other side
+  root.querySelectorAll('.arrow').forEach(b => {
+    const clip = b.querySelector('.arrow__clip'); const a1 = clip.querySelector('svg'); const a2 = a1.cloneNode(true); clip.appendChild(a2);
+    const dir = +b.dataset.step;
+    const fillS = spring(0, 'stiff', v => b.style.setProperty('--fs', Math.max(0, v)));
+    const rollS = spring(0, 'arrow', v => { a1.style.transform = `translateX(${v * dir * 100}%)`; a2.style.transform = `translateX(${(v - 1) * dir * 100}%)`; });
+    rollS.onUpdate(0);
+    const on = () => { b.classList.add('is-hot'); fillS.to(1, 'stiff'); rollS.to(1, 'arrow'); };
+    const off = () => { b.classList.remove('is-hot'); fillS.to(0, 'stiff'); rollS.to(0, 'arrow'); };
+    b.addEventListener('pointerenter', e => isMouse(e) && on()); b.addEventListener('pointerleave', e => isMouse(e) && off());
+    b.addEventListener('focus', () => b.matches(':focus-visible') && on()); b.addEventListener('blur', off);
+  });
+
+  /* ---------- Cover loop: every 4 s the ring turns to the next era; after 06 it swings back to 01 ---------- */
+  const loop = dt => {
+    const seg = segs[active];
+    if (!playing()) { seg.style.setProperty('--fill', 1); return; }
+    fill += dt / CFG.autoplay;
+    seg.style.setProperty('--fill', Math.min(1, fill).toFixed(4));
+    if (fill >= 1) { fill = 0; go(active === N - 1 ? 0 : active + 1, 'gentle', true); }
+  };
+  frames.add(loop);
+  function stopAuto() { if (!MOUSE.matches) pause.user = true; fill = 0; wake(); }   // on touch screens the loop stops after the first touch
+  const setPause = (k, v) => { pause[k] = v; if (!v) fill = 0; wake(); };
+  root.addEventListener('pointerenter', e => { if (isMouse(e)) setPause('hover', true); });
+  root.addEventListener('pointerleave', e => { if (isMouse(e)) setPause('hover', false); });
+  root.addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) setPause('focus', true); });
+  root.addEventListener('focusout', () => setPause('focus', false));
+  new IntersectionObserver(([en]) => setPause('off', !en.isIntersecting), { threshold: 0.25 }).observe(root);
+  document.addEventListener('visibilitychange', () => { last = 0; setPause('hidden', document.hidden); });
+
+  /* ---------- Init ---------- */
+  geo(); pos.jump(CFG.start);
+  addEventListener('resize', () => { geo(); pos.onUpdate(pos.value); measure(); digitSprings.forEach(s => s.onUpdate(s.value)); });
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => { measure(); digitSprings.forEach(s => s.onUpdate(s.value)); });
+  wake();
+})();
+</script>
+
+
+<script>(()=>{let last=0;const report=()=>{const h=Math.ceil(document.querySelector('section').getBoundingClientRect().height);if(Math.abs(h-last)>2){last=h;parent.postMessage({type:'zelto-section-size',id:'era-dial',height:h},location.origin);}};new ResizeObserver(report).observe(document.querySelector('section'));addEventListener('load',report);document.fonts.ready.then(report);report();})();</script></body></html>

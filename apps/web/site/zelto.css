@@ -1,0 +1,72 @@
+/* Geometry and motion remain in the reference component styles. */
+:root{color-scheme:light;--zelto-ink:#100a1d;--zelto-paper:#fbf7fd;--zelto-plum:#3f143b;--zelto-magenta:#f000cf}
+html{scroll-padding-top:100px}body{min-width:320px}
+[data-framer-name="Nav Bar"],[data-framer-name="Nav Menu"],[data-framer-name="Menu"]{visibility:hidden!important;pointer-events:none!important}
+.zelto-sticky-nav{position:fixed;z-index:100000;top:0;left:0;right:0;display:flex;align-items:center;justify-content:center;min-height:76px;padding:12px 32px;gap:32px;color:#fbf7fd;font:500 12px/1.2 Geist,sans-serif;transition:background .25s,box-shadow .25s}
+.zelto-sticky-nav.is-scrolled,.zelto-sticky-nav.is-open{background:#180d24f2;backdrop-filter:blur(18px);box-shadow:0 1px 0 #ffffff18}
+.zelto-sticky-nav nav{display:flex;align-items:center;justify-content:center;gap:28px}.zelto-sticky-nav a{text-decoration:none;color:inherit;display:flex;align-items:center;min-height:44px;white-space:nowrap;transition:opacity .2s}.zelto-sticky-nav a:hover{opacity:.7}.zelto-nav-brand{position:absolute;left:32px;font-size:24px;font-weight:600;letter-spacing:-1px}.zelto-nav-dashboard{background:#f0e4f5;color:#24152d!important;border-radius:3px;padding:0 16px;gap:24px}.zelto-menu-toggle{display:none}
+#zelto-extra-sections{width:100%;display:block;min-width:0}#zelto-extra-sections iframe{display:block;width:100%;height:850px;border:0;overflow:hidden;background:#fbf7fd}#zelto-extra-sections #zelto-segment-stack{height:920px;background:#100a1d}
+[data-zelto-social]{width:44px!important;height:44px!important;min-width:44px!important;min-height:44px!important;flex:0 0 44px!important;border:1px solid #aa8bb540!important;border-radius:50%!important;overflow:hidden!important;margin:0!important;padding:0!important;background:transparent!important;color:#281630!important;transform:none!important}
+.zelto-social-icon{visibility:visible!important;opacity:1!important}.zelto-social-icon svg{width:19px!important;height:19px!important;fill:currentColor!important;overflow:visible!important}
+[data-framer-name="Social Links"]{display:flex!important;flex-direction:row!important;flex-wrap:nowrap!important;gap:10px!important;align-items:center!important;justify-content:flex-start!important;width:auto!important;height:44px!important;min-height:44px!important}
+[data-framer-name="Social Row"] [data-zelto-social]{color:#fbf7fd!important}
+img[data-zelto-decor]{object-fit:cover!important;filter:none!important}img[data-zelto-decor="photo-strip"]{border-radius:6px!important}
+.ticker-item:has(img[data-zelto-decor="photo-strip"])>div{width:220px!important;height:136px!important;aspect-ratio:auto!important}
+[data-framer-name="Ticker Row"]:has(img[data-zelto-decor="photo-strip"]){min-height:136px!important}
+.zelto-account-links{display:flex;flex-direction:column}.zelto-account-links a{position:relative;display:flex;flex-direction:column;gap:7px;text-decoration:none;color:#281630;border-top:1px solid #d6c1df;padding:19px 36px 19px 0}.zelto-account-links strong{font-size:17px;font-weight:500}.zelto-account-links span{font-size:13px;color:#674e70;line-height:1.5}.zelto-account-links b{position:absolute;right:0;top:18px;font-size:20px;font-weight:400}
+@media(max-width:900px){.zelto-sticky-nav{justify-content:space-between;padding:10px 20px;min-height:68px;background:#180d24ee;backdrop-filter:blur(18px)}.zelto-nav-brand{position:static}.zelto-menu-toggle{display:flex;flex-direction:column;justify-content:center;gap:6px;border:1px solid #ffffff40;border-radius:50%;width:44px;height:44px;background:transparent;color:inherit;padding:11px}.zelto-menu-toggle span{display:block;height:1px;width:20px;background:currentColor;transition:transform .25s}.zelto-sticky-nav nav{display:flex;position:absolute;left:0;right:0;top:100%;flex-direction:column;gap:0;align-items:stretch;background:#180d24fa;padding:0 20px;max-height:0;overflow:hidden;visibility:hidden;transition:max-height .3s,padding .3s,visibility .3s}.zelto-sticky-nav.is-open nav{max-height:calc(100dvh - 68px);overflow:auto;visibility:visible;padding:15px 20px 24px}.zelto-sticky-nav nav a{min-height:50px;border-bottom:1px solid #ffffff18;font-size:14px}.zelto-sticky-nav nav .zelto-nav-dashboard{margin-top:12px;justify-content:space-between}.zelto-sticky-nav.is-open .zelto-menu-toggle span:first-child{transform:translateY(3.5px) rotate(45deg)}.zelto-sticky-nav.is-open .zelto-menu-toggle span:last-child{transform:translateY(-3.5px) rotate(-45deg)}}
+@media(max-width:500px){.zelto-sticky-nav{padding-inline:16px}[data-zelto-social]{width:42px!important;height:42px!important;min-width:42px!important;flex-basis:42px!important}.ticker-item:has(img[data-zelto-decor="photo-strip"])>div{width:180px!important;height:115px!important}[data-framer-name="Ticker Row"]:has(img[data-zelto-decor="photo-strip"]){min-height:115px!important}.zelto-dialog{padding:42px 24px 28px}.zelto-dialog h2{font-size:42px}.zelto-account h2{font-size:36px}}
+@media(prefers-reduced-motion:reduce){.zelto-sticky-nav,.zelto-sticky-nav *,[data-zelto-social] *{transition:none!important;animation:none!important}}
+::selection{background:#f000cf;color:#fff}
+html{background:var(--zelto-ink)}
+.zelto-modal-open{overflow:hidden}
+:focus-visible{outline:2px solid #a565b1;outline-offset:5px}
+[data-framer-name="Subscribe"] form,[data-framer-name="Explore"] form,form[data-framer-name="Contact Form"]{display:none!important}
+.zelto-footer-actions{display:flex;flex-direction:column;gap:16px;width:100%;font:500 15px/1 Geist,sans-serif;letter-spacing:-.03em}
+.zelto-footer-actions a{display:flex;align-items:center;min-height:44px;padding:14px 16px;text-decoration:none;color:#100a1d;background:#e7d7ee;transition:background .25s}
+.zelto-footer-actions a:last-child{justify-content:center;background:#100a1d;color:#fbf7fd;font-size:14px;font-weight:600}
+.zelto-footer-actions a:hover{background:#d6b8e1}.zelto-footer-actions a:last-child:hover{background:#3f143b}
+[data-zelto-social]{position:relative;min-width:40px;min-height:40px;display:flex!important;align-items:center;justify-content:center;color:inherit}
+[data-zelto-social]>:not(.zelto-social-icon){display:none!important;visibility:hidden!important}
+.zelto-social-icon{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none}
+.zelto-social-icon svg{width:20px;height:20px;fill:currentColor;transition:transform .25s}
+[data-zelto-social]:hover .zelto-social-icon svg{transform:translateY(-2px)}
+[data-framer-name="Social Row"] [data-zelto-social]{color:#fbf7fd}
+.zelto-dialog{box-sizing:border-box;width:min(520px,calc(100vw - 40px));border:1px solid #6e416e;padding:48px 40px 40px;color:#fbf7fd;background:radial-gradient(ellipse at 0 0,#70448a,#3f143b 48%,#100a1d);box-shadow:0 24px 100px #100a1d80;font:400 16px/1.5 Geist,sans-serif;z-index:2147483647}
+.zelto-dialog::backdrop{background:#100a1dbb;backdrop-filter:blur(8px)}
+.zelto-dialog h2{font:400 56px/1.05 Baskervville,Georgia,serif;letter-spacing:-2px;margin:24px 0 20px}
+.zelto-dialog p{margin:0 0 32px;color:#e7d7ee}.zelto-dialog .zelto-button{width:100%;background:#fbf7fd;color:#100a1d}
+.zelto-close{position:absolute;right:16px;top:12px;color:inherit;background:none;border:0;cursor:pointer;font:300 32px/1 Geist,sans-serif;min-width:40px;min-height:40px}
+.zelto-eyebrow{font:500 13px/1.3 Geist,sans-serif;letter-spacing:.05em}
+.zelto-button{display:inline-flex;align-items:center;justify-content:center;padding:16px 22px;border:1px solid transparent;min-height:48px;background:#100a1d;color:#fbf7fd;font:500 14px/1.2 Geist,sans-serif;cursor:pointer;transition:background .2s,transform .2s}
+.zelto-button:hover{background:#3f143b}.zelto-button:active{transform:translateY(1px)}
+.zelto-button.secondary{background:transparent;color:#100a1d;border-color:#d3bbdd}.zelto-button.secondary:hover{background:#e7d7ee}
+.zelto-account{width:100%;min-width:0;max-width:700px;flex:1;font:400 16px/1.5 Geist,sans-serif;color:#100a1d;scroll-margin-top:32px}
+.zelto-account *{box-sizing:border-box}.zelto-account-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px;gap:20px}
+.zelto-status{font-size:13px;color:#674e70}.zelto-tabs{display:flex;gap:20px;overflow-x:auto;border-bottom:1px solid #d3bbdd;margin-bottom:36px;scrollbar-width:thin}
+.zelto-tabs button{border:0;background:transparent;white-space:nowrap;padding:0 0 15px;font:500 14px Geist,sans-serif;cursor:pointer;color:#674e70;border-bottom:2px solid transparent}
+.zelto-tabs button[aria-current="page"]{border-bottom-color:#3f143b;color:#100a1d}.zelto-account-body{min-height:390px}
+.zelto-account h2{font:400 42px/1.08 Baskervville,Georgia,serif;letter-spacing:-1.3px;margin:0 0 20px}.zelto-account p{margin:0 0 24px}.zelto-muted{color:#674e70;font-size:15px}
+.zelto-balance{font:400 76px/1.2 Baskervville,Georgia,serif;letter-spacing:-3px;margin:0 0 15px}.zelto-balance span{font:400 24px Geist,sans-serif;letter-spacing:-.5px}
+.zelto-summary{border-top:1px solid #d3bbdd;margin-top:36px}.zelto-summary>div{display:flex;justify-content:space-between;padding:14px 0;border-bottom:1px solid #d3bbdd;gap:20px;font-size:14px}.zelto-summary span{color:#674e70}.zelto-summary strong{font-weight:500}
+.zelto-card{position:relative;aspect-ratio:1.586;max-width:420px;border-radius:15px;background:radial-gradient(ellipse at 0 0,#a565b1,#3f143b 55%,#100a1d);color:#fbf7fd;padding:28px;overflow:hidden;margin-bottom:24px;box-shadow:0 12px 32px #3f143b25}
+.zelto-card>span{font:400 36px Baskervville,Georgia,serif}.zelto-card img{position:absolute;width:44%;right:4%;top:15%;opacity:.6;mix-blend-mode:screen}.zelto-card>div{position:absolute;bottom:52px;font-size:16px}.zelto-card small{position:absolute;bottom:26px;letter-spacing:.1em;font-size:10px}
+.zelto-button-row{display:flex;gap:12px;margin-bottom:22px;flex-wrap:wrap}.zelto-account label{display:flex;flex-direction:column;font-size:13px;gap:9px;margin-bottom:20px;color:#674e70}.zelto-account :is(input,select){width:100%;border:1px solid #d3bbdd;border-radius:0;padding:14px 15px;background:#fbf7fd;color:#100a1d;font:400 16px/1.2 Geist,sans-serif;min-height:48px}
+.zelto-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 20px}.zelto-filter-row{display:flex;gap:14px}.zelto-search{flex:1}.zelto-filter-row>label:last-child{width:145px}.zelto-empty{padding:28px 0;border-top:1px solid #d3bbdd;border-bottom:1px solid #d3bbdd;margin-bottom:24px}.zelto-empty strong{font-weight:500}.zelto-empty p{font-size:14px;color:#674e70;margin:8px 0 0}.zelto-form-message{font-size:14px;color:#70448a}
+@media(max-width:699px){.zelto-dialog{padding:40px 24px 24px}.zelto-dialog h2{font-size:46px}.zelto-account{max-width:100%}.zelto-tabs{gap:18px}.zelto-account h2{font-size:36px}.zelto-fields{gap:0 12px}.zelto-filter-row{flex-direction:column;gap:0}.zelto-filter-row>label:last-child{width:100%}}
+@media(prefers-reduced-motion:reduce){.zelto-social-icon svg,.zelto-button{transition:none}}
+
+/* Keep the native count-up readable on the About page’s light surface. */
+.framer-ezgFM .framer-qx6epv-container span{color:#100a1d!important}
+
+img[src*="/assets/label-"]{object-fit:contain!important}
+
+body:has(.zelto-account) [data-framer-name="Header Section"] p{color:#fbf7fd!important;text-shadow:0 1px 12px #100a1d99}
+
+/* Portrait composition stays centred at every hero crop. */
+[data-framer-name="Hero Section"] img[data-zelto-source="/assets/zelto-hero.webp"]{object-fit:cover!important;object-position:50% 52%!important}
+@media(max-width:699px){[data-framer-name="Hero Section"] img[data-zelto-source="/assets/zelto-hero.webp"]{object-position:50% 50%!important}}
+[data-framer-name="Hero Section"] [data-framer-name="Colorful Portrait of a Young Woman"]::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(to top,rgba(16,10,29,.68),transparent 50%)}
+
+/* Match the original fitted headline frames without clipping longer copy. */
+[data-framer-name="Big Type"] .framer-fit-text p{font-size:15px!important;white-space:nowrap!important}

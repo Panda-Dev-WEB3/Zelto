@@ -10,7 +10,10 @@
       "!reference",
       "!private",
       "!**/dist",
-      "!**/*.md"
+      "!**/*.md",
+      "!apps/web/site",
+      "!apps/web/src/dashboard",
+      "!apps/web/scripts/dashboard-check.mjs"
     ]
   },
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 110 },

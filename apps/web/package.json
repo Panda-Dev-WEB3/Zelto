@@ -1,0 +1,14 @@
+{
+  "name": "@zelto/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun run scripts/build-dashboard.ts",
+    "dev": "bun run scripts/build-dashboard.ts && bun run scripts/serve.ts",
+    "check": "bun run scripts/build-dashboard.ts && bun run scripts/check.ts && bun run scripts/dashboard-check.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
+  }
+}

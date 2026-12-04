@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "workspaces": [
-    "packages/*"
+    "packages/*",
+    "apps/*"
   ],
   "scripts": {
     "test": "bun test packages",
@@ -16,7 +17,10 @@
     "lint": "biome check .",
     "contracts:test": "cd contracts && forge test",
     "contracts:test:ci": "cd contracts && FOUNDRY_PROFILE=ci forge test",
-    "contracts:coverage": "cd contracts && forge coverage --report lcov --no-match-contract Invariant && cd .. && bun run scripts/coverage-gate.ts"
+    "contracts:coverage": "cd contracts && forge coverage --report lcov --no-match-contract Invariant && cd .. && bun run scripts/coverage-gate.ts",
+    "web:build": "bun run --cwd apps/web build",
+    "web:check": "bun run --cwd apps/web check",
+    "web:dev": "bun run --cwd apps/web dev"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
