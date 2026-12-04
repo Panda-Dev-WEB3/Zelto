@@ -86,7 +86,7 @@ A Kernel permission (ERC-7579 policy) installed on the user's account:
 - The keeper holds the session key. Even fully compromised, it can only move the user's USDC into their own card's reload escrow, within the caps.
 
 ### 3.4 `FeeSplitter`
-Takes USDC fees and splits them by fixed basis points: 8000 to `CashbackDistributor`, 1000 to treasury multisig, 500 to `ZELTStaking` (funds tier perks such as fee rebates; never paid out pro rata as revenue), 500 to a burn router (buys $ZELT on an Elysium pool, capped at 2% price impact, and burns it). The split is immutable.
+Takes USDC fees and splits them by fixed basis points: 8000 to `CashbackDistributor`, 1000 to treasury multisig, 500 to `ZELTStaking` (funds tier perks such as fee rebates; never paid out pro rata as revenue), 500 to a burn router (buys $ZELT on its graduated DEX pool through a once-set swap adapter, capped at 2% price impact, and burns it; it never buys on the launchpad bonding curve, and holds the USDC until the pool exists). The split is immutable.
 
 ### 3.5 `CashbackDistributor`
 - A weekly epoch. The publisher posts `(epoch, merkleRoot, total)`, and the root becomes claimable after a 24 h challenge window. During that window the multisig can veto a root but cannot edit it.
@@ -94,10 +94,10 @@ Takes USDC fees and splits them by fixed basis points: 8000 to `CashbackDistribu
 - `total` must be at or under the distributor's balance at posting, so the pool can never be overdrawn.
 
 ### 3.6 `NumberRegistry`
-Maps an 8-digit Zelto number to an account. The number is assigned at the account's first deposit and cannot be transferred. It is used for pay-a-user. Numbers contain no dot, so they cannot collide with `.ely` or `.hl` names.
+Maps an 8-digit Zelto number to an account. The account registers itself (`register(salt)`, batched into its first deposit UserOp; no admin), gets 7 pseudo-random digits plus a Luhn check digit so mistyped numbers are rejected, and the number cannot be transferred. It is used for pay-a-user. Numbers contain no dot, so they cannot collide with `.ely` or `.hl` names.
 
 ### 3.7 `ZELT` and `ZELTStaking`
-A standard ERC-20 with fixed supply, deployed from a fresh deployer and owned by a fresh multisig. Staking records stake amount and duration, and `tierOf(account)` returns 0–3, which the cashback engine and reload caps read. Staking pays no fee share.
+$ZELT is launched through a bonding-curve launchpad; Zelto deploys no token. `ZELTStaking` and the burn router are deployed before the launch and the multisig sets the ZELT address once (never changeable); until then staking is closed and their USDC shares accumulate. Staking records stake amount and lock end (30 days to 4 years); tiers count only while locked, with thresholds behind the same 48 h delay as escrow caps. `tierOf(account)` returns 0–3, which the cashback engine and reload caps read. Staking pays no fee share.
 
 ## 4. Services
 
@@ -177,7 +177,7 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 | M1 | Repo, CI, Elysium configs, RIP-7212 probe, Kernel + WebAuthn account on Robinhood testnet 46630 | Passkey account deploys and sends USDC on testnet |
 | M1b | Google/Apple second signer: ECDSA validator install, equal-key sends, recovery path | ECDSA-only UserOp sends USDC; ECDSA key installs a new passkey that then sends USDC |
 | M2 | `ReloadEscrow` + invariant tests | 100% branch coverage, invariants hold for 10k runs |
-| M3 | `FeeSplitter`, `CashbackDistributor`, `NumberRegistry`, ZELT + staking | Unit and fork tests green |
+| M3 | `FeeSplitter`, `CashbackDistributor`, `NumberRegistry`, `ZELTStaking`, burn router (ZELT itself comes from the launchpad) | Unit and fork tests green |
 | M4 | Indexer + Postgres schema + API auth | Events land in the DB within 1 s on testnet |
 | M5 | `card-adapter` against the supplier sandbox + `filler` | End-to-end reload on the sandbox, refund path proven |
 | M6 | `AutoReloadPolicy` + keeper | Session key cannot call anything but `open` to the user's own card |
