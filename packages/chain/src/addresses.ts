@@ -18,6 +18,8 @@ export const INFRA = {
    * usePrecompiled=false. Required on any chain without the RIP-7212 precompile (Elysium: unchecked).
    */
   P256_VERIFIER_FALLBACK: '0xc2b78104907F722DABAc4C69f826a522B2754De4',
+  /** ZeroDev ECDSA validator for Kernel >= 0.3.1: the Google/Apple (MetaMask Embedded Wallets) second signer. */
+  ECDSA_VALIDATOR: '0x845ADb2C711129d4f3966735eD98a9F09fC4cE57',
   /** Arachnid deterministic deployment proxy, used to deploy Zelto contracts at the same address everywhere. */
   CREATE2_DEPLOYER: '0x4e59b44847b379578588920ca78fbf26c0b4956c',
   PERMIT2: '0x000000000022D473030F116dDEE9F6B43aC78BA3',
@@ -36,8 +38,9 @@ export type InfraName = keyof typeof INFRA;
 export const INFRA_STATUS: Record<number, { checked: string; present: Partial<Record<InfraName, boolean>> }> =
   {
     [ROBINHOOD_TESTNET_CHAIN_ID]: {
-      checked: '2026-12-03',
+      checked: '2026-12-04',
       present: {
+        ECDSA_VALIDATOR: true,
         ENTRYPOINT_V07: true,
         KERNEL_V3_3_IMPL: true,
         KERNEL_V3_3_FACTORY: true,
