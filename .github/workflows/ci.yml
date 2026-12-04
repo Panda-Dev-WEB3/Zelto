@@ -57,3 +57,5 @@ jobs:
       - run: bun run test:local
         env:
           ZELTO_P256_FALLBACK: "1"
+      - name: M1b second signer (local clone of 46630)
+        run: bun run test:local:m1b

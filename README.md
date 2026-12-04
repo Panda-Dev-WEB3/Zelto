@@ -31,6 +31,8 @@ bun run probe:p256     # RIP-7212 + infra check on testnet 46630 (or pass an RPC
 bun run test:local     # M1 on a local anvil carrying testnet 46630's contract code
 ZELTO_P256_FALLBACK=1 bun run test:local   # same, forcing the Solidity P-256 verifier
 bun run m1:testnet     # M1 on the real testnet; needs a funded ZELTO_TESTNET_RELAYER_KEY in .env
+bun run test:local:m1b # M1b: Google/Apple second signer (install, equal-key sends, recovery) on the local clone
+bun run m1b:testnet    # M1b on the real testnet; fresh account per run, keys and result in private/
 ```
 
 The local run does not fork: anvil cannot fork an Arbitrum Orbit chain on Cancun+ ("Excess blob gas not set"), so the script copies the testnet contracts' bytecode into a fresh anvil instead.

@@ -1,6 +1,6 @@
 # Google/Apple second signer (MetaMask Embedded Wallets)
 
-Status: design approved by the user 2026-12-04. Implementation not started.
+Status: design approved by the user 2026-12-04. Account side implemented in M1b (`scripts/m1b-e2e.ts`); MetaMask SDK and UI come in M8.
 
 ## Why
 

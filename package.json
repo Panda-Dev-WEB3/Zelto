@@ -8,6 +8,8 @@
   "scripts": {
     "test": "bun test packages",
     "test:local": "bun run scripts/m1-e2e.ts --local",
+    "test:local:m1b": "bun run scripts/m1b-e2e.ts --local",
+    "m1b:testnet": "bun run scripts/m1b-e2e.ts --testnet",
     "m1:testnet": "bun run scripts/m1-e2e.ts --testnet",
     "probe:p256": "bun run packages/chain/src/probe-cli.ts",
     "typecheck": "tsc --noEmit -p .",
