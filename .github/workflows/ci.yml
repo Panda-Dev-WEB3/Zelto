@@ -130,3 +130,5 @@ jobs:
         run: bun run test:local:m1b
       - name: M4 smart-account sign-in (local clone of 46630)
         run: bun run test:local:m4-auth
+      - name: M5 reload filled via izipay sandbox + refund path (local clone of 46630)
+        run: bun run test:local:m5

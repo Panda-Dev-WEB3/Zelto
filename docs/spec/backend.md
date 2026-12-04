@@ -54,6 +54,13 @@ The supplier exists. Its API surface is not yet documented here. The adapter is 
 
 **Settlement model.** If the supplier takes USDC on Elysium, `ReloadEscrow` releases straight to the supplier's settlement address. If it only takes deposits on another chain, `ReloadEscrow` releases to an **operator float** address and a treasury job tops up the supplier balance in batches. The float is an operator risk, not a user risk, because the user's reload has already been filled. Its balance is published on the status page.
 
+**Supplier: izipay (chosen 4 Dec 2026; integration from Spindle).** Business API `https://izipay.me/api/v1`, signed requests (HMAC, ±5 min, no signature reuse). How it maps to the table above:
+- `createCard` = `POST /cards/issue` (needs a cardholder email; paid by a USDT invoice on BSC, about $10–20). `reloadCard` = `POST /cards/{id}/topup` ($5–10,000; paid by a USDT TRC20 invoice on TRON; card gets `amount × 0.97 − $1.70`). `getCardBalance` = `GET /cards/{id}`. `getCardSecrets` = `GET /cards/{id}?live=1`. `listTransactions` = `GET /cards/{id}/transactions` plus signed webhooks (`card.paid`, `card.issued`, `topup.completed`, `card.otp`).
+- **Not available:** `freezeCard / unfreezeCard` (so "freeze" can only revoke auto-reload, not block spending), `provisionWallet`, `refundUnused`. **No public sandbox:** the ported Spindle mock (`services/izipay-mock`) is the sandbox.
+- **Top-ups are not idempotent** (each POST creates a new top-up and invoice): the filler never retries one; an unknown outcome goes to review.
+- Settlement is the operator-float model: the filler pays each TRON invoice from an operator hot wallet holding USDT, and the fill releases `amount + cost` in USDC on Elysium to the operator float. The TRON payer is built once a live API key and a funded float exist; until then the sandbox payer confirms invoices at the mock.
+- **Open risks:** (1) a top-up paid but credited after the escrow deadline leaves the user refunded and credited: the filler only starts with at least `marginMs` (10 min) left and flags such cases for review; the 15-min timeout may need raising once izipay timings are measured. (2) The cardholder email conflicts with "no email required": use a Zelto relay address per user and forward 3-D Secure codes (`card.otp`) as push. (3) USDT/USDC rate risk sits with the operator float.
+
 **Card secrets (PCI).** Zelto never stores the PAN or CVV. Use the supplier's hosted iframe if one exists. Otherwise the API fetches the secrets on demand and returns them encrypted to the device's public key (generated at passkey enrolment), with nothing written to disk or logs. The response carries `Cache-Control: no-store`.
 
 ## 3. Contracts
@@ -74,7 +81,7 @@ interface IReloadEscrow {
 }
 ```
 - `cardRef = keccak256(cardId, account, salt)`. The card ID itself never goes on chain.
-- On `fill`: `amount` goes to `settlement`, `fee` goes to `FeeSplitter`. On `refund`: `amount + fee` goes back to the account.
+- `open` pulls `amount + cost + fee`. `cost = ceil(amount × costBps) + costFlat` is the card supplier's charge, passed through (izipay: 310 bps + $1.77 covers its 3% + $1.70 and lands exactly `amount` on the card); `fee` is Zelto's margin. On `fill`: `amount + cost` goes to `settlement`, `fee` goes to `FeeSplitter`. On `refund`: `amount + cost + fee` goes back to the account.
 - `timeout` defaults to 15 min. `pause()` (multisig) stops `open` only. `refund` and `fill` of existing orders keep working.
 - No admin function can change where an open order's funds go.
 - Invariants (Foundry invariant tests): an order is filled XOR refunded XOR open. Escrow USDC balance equals the sum of open orders. Each account's daily total stays at or under `perAccountDay`.
@@ -179,7 +186,7 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 | M2 | `ReloadEscrow` + invariant tests | 100% branch coverage, invariants hold for 10k runs |
 | M3 | `FeeSplitter`, `CashbackDistributor`, `NumberRegistry`, `ZELTStaking`, burn router (ZELT itself comes from the launchpad) | Unit and fork tests green |
 | M4 | Indexer + Postgres schema + API auth | Events land in the DB within 1 s on testnet |
-| M5 | `card-adapter` against the supplier sandbox + `filler` | End-to-end reload on the sandbox, refund path proven |
+| M5 | `card-adapter` (izipay) against the sandbox (ported izipay mock) + `filler` + refund keeper | End-to-end reload on the sandbox, refund path proven (`bun run m5:testnet`) |
 | M6 | `AutoReloadPolicy` + keeper | Session key cannot call anything but `open` to the user's own card |
 | M7 | Cashback engine + claim UI | Simulated week pays the right leaves, pro-rata scaling tested |
 | M8 | Web app: onboarding, card, reload, auto-reload, freeze, pay-a-user, statements | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |

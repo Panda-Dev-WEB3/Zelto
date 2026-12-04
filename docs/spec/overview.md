@@ -75,7 +75,7 @@ All numbers below are **example values for planning**. They get fixed once the c
 | Item | Example value | Notes |
 |---|---|---|
 | Account, transfers between Zelto users | Free | Gas sponsored |
-| Reload fee | 1.5% of the reload | Covers the supplier's cost plus Zelto's margin |
+| Reload fee | Supplier cost passed through (izipay: 3.1% + $1.77) plus 1.5% Zelto margin | The supplier part lands the exact amount on the card; only the margin funds cashback |
 | Card issue | Free for the first card | Supplier may charge per card. Zelto absorbs it or passes it through, shown before you confirm |
 | Cashback | 1.0% of eligible spend, in USDC | Paid weekly, only from fees already collected |
 | Holder tier | Up to 2.0% cashback for $ZELT holders | A utility perk of holding the token. It is a cashback tier, never a share of revenue |

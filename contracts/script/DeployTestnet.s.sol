@@ -75,7 +75,8 @@ contract DeployTestnet is Script {
         vm.serializeAddress(k, "zeltStaking", address(staking));
         vm.serializeAddress(k, "burnRouter", address(burnRouter));
         string memory json = vm.serializeAddress(k, "numberRegistry", address(registry));
-        vm.writeJson(json, "deployments/46630.json");
+        // DEPLOYMENTS_FILE lets a local deploy (anvil clone) write elsewhere than the committed testnet record.
+        vm.writeJson(json, vm.envOr("DEPLOYMENTS_FILE", string("deployments/46630.json")));
     }
 
     function _rpcBlockNumber() internal returns (uint256 n) {

@@ -20,6 +20,9 @@ Status: building. Nothing is live.
 | `packages/account` | Passkey Kernel v3.3 account (ZeroDev WebAuthn validator 0.0.3, EntryPoint v0.7), software passkey for tests, `SelfBundler` |
 | `packages/db` | Postgres schema (Drizzle), migrations in `packages/db/drizzle`, test-database helper |
 | `services/indexer` | Polls Zelto contract logs every 250 ms into Postgres; re-reads the last 64 blocks, rolls back and rebuilds on a reorg; marks finalized blocks |
+| `packages/cards` | izipay client (signed requests, outcome-classified errors, never retries a top-up), exact-cents pricing, webhook verification, on-chain `cardRef` |
+| `services/filler` | Open reload -> izipay top-up -> pay invoice -> wait for credit -> `escrow.fill`; single writer, persisted steps, refund keeper, review queue |
+| `services/izipay-mock` | izipay sandbox (ported from Spindle, MIT): signed API, invoices, signed webhooks, fault injection |
 | `services/api` | Hono + tRPC v11. Sign-in with the smart account (EIP-4361 message, ERC-1271 / ERC-6492 signature), 15-minute JWT |
 | `apps/web` | Website: static marketing pages (`site/`) and the `/dashboard` React app; self-hosted fonts, no third-party requests. See `apps/web/README.md` |
 | `contracts` | Foundry. `ReloadEscrow` (§3.2: fill or refund; caps behind a 48 h delay), `FeeSplitter` (80/10/5/5), `CashbackDistributor` (weekly Merkle, 24 h veto, 180-day expiry), `NumberRegistry` (self-registered 8-digit numbers with a Luhn check digit), `ZELTStaking` (tiers; ZELT comes from a launchpad), `BurnRouter` + `UniswapV2Adapter`, `MockUSDC` (test-only) |
@@ -40,6 +43,8 @@ bun run test:services  # indexer + API tests (needs the local Postgres)
 bun run indexer        # index testnet 46630 into the local database
 bun run api            # API on :8787 (needs JWT_SECRET, 32+ bytes)
 bun run m4:testnet     # M4 proof: reloads on testnet, receipt -> DB latency, p95 must be under 1 s
+bun run test:local:m5  # M5 on the local clone: reload filled via the izipay sandbox + refund path
+bun run m5:testnet     # M5 on testnet 46630 (waits for the 5-minute testnet deadline)
 bun run test:local:m4-auth  # smart-account sign-in on the local clone (passkey 6492/1271 + second signer)
 bun run web:dev        # website on http://127.0.0.1:4178 (web:check = build + site checks)
 bun run probe:p256     # RIP-7212 + infra check on testnet 46630 (or pass an RPC URL)

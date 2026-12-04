@@ -186,6 +186,9 @@ export async function setupE2e(name: string, requiredInfra: InfraName[]) {
       mint,
       log,
       close,
+      /** In memory only (never printed): lets a script run forge against the same chain as this relayer. */
+      relayerKey,
+      rpc,
     };
   } catch (e) {
     close();
