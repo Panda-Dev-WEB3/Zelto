@@ -19,3 +19,14 @@ runs = 1024
 
 [rpc_endpoints]
 robinhood_testnet = "https://rpc.testnet.chain.robinhood.com"
+
+[invariant]
+runs = 256
+depth = 64
+fail_on_revert = false
+
+# CI: the spec's "invariants hold for 10k runs" (M2 done-when).
+[profile.ci.invariant]
+runs = 10_000
+depth = 64
+fail_on_revert = false
