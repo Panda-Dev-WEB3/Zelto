@@ -98,12 +98,13 @@ class FakeChain implements LogSource {
   };
 }
 
-const opened = (id: bigint, account: Address, amount: string) =>
+const opened = (id: bigint, account: Address, amount: string, cost = 0n) =>
   makeLog('reloadEscrow', 'ReloadOpened', {
     id,
     account,
     cardRef: keccak256(toHex(`card-${account}`)),
     amount: parseUnits(amount, 6),
+    cost,
     fee: (parseUnits(amount, 6) * 150n + 9_999n) / 10_000n,
     deadline: 1_796_400_000n,
   });
@@ -143,13 +144,14 @@ const snapshot = async () => ({
 
 describe('indexer', () => {
   test('reload opened then filled lands in reload_orders and fees', async () => {
-    chain.mine(opened(1n, ALICE, '100'));
+    chain.mine(opened(1n, ALICE, '100', 4_870_000n));
     const r1 = await indexer.poll();
     expect(r1?.inserted).toBe(1);
     let [o] = await db.db.select().from(reloadOrders);
     expect(o?.status).toBe('open');
     expect(o?.amount).toBe('100.000000');
     expect(o?.fee).toBe('1.500000');
+    expect(o?.cost).toBe('4.870000');
 
     chain.mine(makeLog('reloadEscrow', 'ReloadFilled', { id: 1n, providerRefHash: keccak256(toHex('ref')) }));
     await indexer.poll();

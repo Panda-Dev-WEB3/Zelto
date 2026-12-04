@@ -1,0 +1,1 @@
+ALTER TABLE "reload_orders" ADD COLUMN "cost" numeric(20, 6) DEFAULT '0' NOT NULL;

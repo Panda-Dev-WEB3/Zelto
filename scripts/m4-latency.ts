@@ -87,7 +87,7 @@ async function main() {
   try {
     // Funding and allowance for the relayer (it acts as the account here).
     const me = wallet.account.address;
-    const need = parseUnits(String(N * 3), 6);
+    const need = parseUnits(String(N * 6), 6);
     if (
       (await publicClient.readContract({
         address: d.usdc,
@@ -145,7 +145,7 @@ async function main() {
         address: d.reloadEscrow,
         abi: escrowAbi,
         functionName: 'open',
-        args: [keccak256(toHex('m4-card')), parseUnits('1', 6), orderRef],
+        args: [keccak256(toHex('m4-card')), parseUnits('5', 6), orderRef],
       });
       const receipt = await publicClient.waitForTransactionReceipt({ hash, pollingInterval: 50 });
       const t0 = Date.now();

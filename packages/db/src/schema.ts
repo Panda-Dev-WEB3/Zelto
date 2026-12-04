@@ -90,6 +90,8 @@ export const reloadOrders = pgTable(
       .references(() => accounts.id),
     cardRef: text('card_ref').notNull(),
     amount: usdc('amount').notNull(),
+    /** Supplier cost passed through to settlement on fill (izipay: ~3.1% + $1.77). */
+    cost: usdc('cost').notNull().default('0'),
     fee: usdc('fee').notNull(),
     status: text('status', { enum: ['open', 'filled', 'refunded'] }).notNull(),
     providerRefHash: text('provider_ref_hash'),

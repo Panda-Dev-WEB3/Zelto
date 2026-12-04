@@ -86,7 +86,7 @@ contract ReloadEscrowHandler is Test {
         vm.prank(filler);
         escrow.fill(id, providerRef);
         ghostTerminal[id] = ReloadEscrow.Status.Filled;
-        ghostFilledAmount += o.amount;
+        ghostFilledAmount += uint256(o.amount) + o.cost; // settlement receives amount + supplier cost
         ghostFilledFee += o.fee;
         calls["fill"]++;
     }
@@ -115,6 +115,8 @@ contract ReloadEscrowHandler is Test {
         c.globalDay = uint128(bound(global, c.perAccountDay, 20_000e6));
         c.timeout = uint64(bound(timeout, escrow.MIN_TIMEOUT(), escrow.MAX_TIMEOUT()));
         c.feeBps = uint16(bound(fee, 0, escrow.MAX_FEE_BPS()));
+        c.costBps = uint16(bound(fee >> 16, 0, escrow.MAX_COST_BPS()));
+        c.costFlat = uint128(bound(fee >> 32, 0, escrow.MAX_COST_FLAT()));
         vm.prank(admin);
         escrow.proposeConfig(c);
         calls["proposeConfig"]++;

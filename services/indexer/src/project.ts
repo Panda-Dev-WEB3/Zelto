@@ -46,6 +46,7 @@ export async function applyLog(tx: Tx, row: LogRow): Promise<void> {
           accountId: await accountId(tx, a.account as string),
           cardRef: a.cardRef as string,
           amount: usdc(a.amount as string),
+          cost: usdc(a.cost as string),
           fee: usdc(a.fee as string),
           status: 'open',
           openedTx: row.txHash,

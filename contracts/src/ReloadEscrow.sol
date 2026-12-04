@@ -11,9 +11,9 @@ import {IReloadEscrow} from "./interfaces/IReloadEscrow.sol";
 
 /// @title ReloadEscrow
 /// @notice Holds a card reload's USDC with exactly two exits:
-///   - fill:   the filler confirms the card was loaded before the deadline -> amount to `settlement`, fee to
+///   - fill:   the filler confirms the card was loaded before the deadline -> amount + supplier cost to `settlement`, fee to
 ///             `feeRecipient` (the FeeSplitter);
-///   - refund: anyone, at or after the deadline, if not filled -> amount + fee back to the account that opened it.
+///   - refund: anyone, at or after the deadline, if not filled -> amount + cost + fee back to the account that opened it.
 /// Both destinations are immutable, so no admin function can change where an open order's funds go.
 /// Caps, fee and timeout change only after a 48 h delay. Pausing stops new orders only.
 contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard {
@@ -26,6 +26,8 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
     uint64 public constant MIN_TIMEOUT = 5 minutes;
     uint64 public constant MAX_TIMEOUT = 1 days;
     uint16 public constant MAX_FEE_BPS = 1_000;
+    uint16 public constant MAX_COST_BPS = 1_000;
+    uint128 public constant MAX_COST_FLAT = 100e6;
     uint256 internal constant BPS = 10_000;
 
     enum Status {
@@ -35,7 +37,9 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
         Refunded
     }
 
-    /// @dev Amounts in USDC base units (6 decimals). Day totals count `amount`, not the fee.
+    /// @dev Amounts in USDC base units (6 decimals). Day totals count `amount`, not cost or fee.
+    ///   cost = ceil(amount * costBps / 10_000) + costFlat: the card supplier's charge, passed through to settlement.
+    ///   fee  = ceil(amount * feeBps / 10_000): Zelto's margin, to the FeeSplitter.
     struct Config {
         uint128 minReload;
         uint128 perReload;
@@ -43,6 +47,8 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
         uint128 globalDay;
         uint64 timeout;
         uint16 feeBps;
+        uint16 costBps;
+        uint128 costFlat;
     }
 
     /// @dev `day` is the UTC day of `open` (block.timestamp / 1 days), used to give the allowance back on refund.
@@ -53,6 +59,7 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
         Status status;
         uint128 amount;
         uint128 fee;
+        uint128 cost;
         bytes32 cardRef;
         bytes32 orderRef;
     }
@@ -83,7 +90,7 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
     uint64 internal _pendingEta; // 0 = nothing pending
 
     uint256 public nextId = 1;
-    /// @notice Sum of amount + fee over open orders. Equals this contract's USDC balance (barring donations).
+    /// @notice Sum of amount + cost + fee over open orders. Equals this contract's USDC balance (barring donations).
     uint256 public openTotal;
 
     mapping(uint256 id => Order) internal _orders;
@@ -128,14 +135,15 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
         if (globalTotal > c.globalDay) revert GlobalDayCapExceeded(globalTotal, c.globalDay);
 
         uint256 fee = _fee(amount, c.feeBps);
+        uint256 cost = _cost(amount, c);
         uint64 deadline = uint64(block.timestamp) + c.timeout;
 
         id = nextId++;
         accountDayTotal[msg.sender][day] = accountTotal;
         globalDayTotal[day] = globalTotal;
         orderRefUsed[msg.sender][orderRef] = true;
-        openTotal += amount + fee;
-        // amount <= perReload (uint128); fee <= amount / 10; day fits uint24 for the next ~45,000 years.
+        openTotal += amount + cost + fee;
+        // amount <= perReload (uint128); fee, cost <= amount / 10 + $100; day fits uint24 for the next ~45,000 years.
         _orders[id] = Order({
             account: msg.sender,
             deadline: deadline,
@@ -143,12 +151,13 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
             status: Status.Open,
             amount: uint128(amount),
             fee: uint128(fee),
+            cost: uint128(cost),
             cardRef: cardRef,
             orderRef: orderRef
         });
-        emit ReloadOpened(id, msg.sender, cardRef, amount, fee, deadline);
+        emit ReloadOpened(id, msg.sender, cardRef, amount, cost, fee, deadline);
 
-        usdc.safeTransferFrom(msg.sender, address(this), amount + fee);
+        usdc.safeTransferFrom(msg.sender, address(this), amount + cost + fee);
     }
 
     /// @inheritdoc IReloadEscrow
@@ -159,12 +168,12 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
         if (block.timestamp >= o.deadline) revert DeadlinePassed(id);
 
         o.status = Status.Filled;
-        uint256 amount = o.amount;
+        uint256 toSettlement = uint256(o.amount) + o.cost;
         uint256 fee = o.fee;
-        openTotal -= amount + fee;
+        openTotal -= toSettlement + fee;
         emit ReloadFilled(id, providerRefHash);
 
-        usdc.safeTransfer(settlement, amount);
+        usdc.safeTransfer(settlement, toSettlement);
         if (fee != 0) usdc.safeTransfer(feeRecipient, fee);
     }
 
@@ -177,7 +186,7 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
         o.status = Status.Refunded;
         address account = o.account;
         uint256 amount = o.amount;
-        uint256 total = amount + o.fee;
+        uint256 total = amount + o.cost + o.fee;
         uint256 day = o.day;
         openTotal -= total;
         // A refunded reload gives its day allowance back, so a supplier outage does not use up the user's cap.
@@ -251,17 +260,29 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
         return _fee(amount, _config.feeBps);
     }
 
+    /// @notice Supplier cost for `amount` at the current rates (rounded up), and the total `open` pulls.
+    function quote(uint256 amount) external view returns (uint256 cost, uint256 fee, uint256 total) {
+        Config memory c = _config;
+        cost = _cost(amount, c);
+        fee = _fee(amount, c.feeBps);
+        total = amount + cost + fee;
+    }
+
     // ------------------------------------------------------------------ internal
 
     function _fee(uint256 amount, uint16 feeBps) internal pure returns (uint256) {
         return Math.mulDiv(amount, feeBps, BPS, Math.Rounding.Ceil);
     }
 
+    function _cost(uint256 amount, Config memory c) internal pure returns (uint256) {
+        return Math.mulDiv(amount, c.costBps, BPS, Math.Rounding.Ceil) + c.costFlat;
+    }
+
     function _validate(Config memory c) internal pure {
         if (
             c.minReload == 0 || c.minReload > c.perReload || c.perReload > c.perAccountDay
                 || c.perAccountDay > c.globalDay || c.timeout < MIN_TIMEOUT || c.timeout > MAX_TIMEOUT
-                || c.feeBps > MAX_FEE_BPS
+                || c.feeBps > MAX_FEE_BPS || c.costBps > MAX_COST_BPS || c.costFlat > MAX_COST_FLAT
         ) revert InvalidConfig();
     }
 }

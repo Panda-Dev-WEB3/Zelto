@@ -46,12 +46,14 @@ contract DeployTestnet is Script {
             address(splitter),
             ops,
             ReloadEscrow.Config({
-                minReload: 1e6,
+                minReload: 5e6, // izipay top-ups start at $5
                 perReload: 500e6,
                 perAccountDay: 1_000e6,
                 globalDay: 100_000e6,
-                timeout: 15 minutes,
-                feeBps: 150
+                timeout: 5 minutes, // testnet: short, so the refund path can be proven quickly (mainnet 15 min)
+                feeBps: 150,
+                costBps: 310,
+                costFlat: 1.77e6
             })
         );
         NumberRegistry registry = new NumberRegistry();

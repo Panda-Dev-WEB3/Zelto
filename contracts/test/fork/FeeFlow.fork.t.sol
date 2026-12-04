@@ -62,7 +62,9 @@ contract FeeFlowForkTest is Test {
                 perAccountDay: 1_000e6,
                 globalDay: 50_000e6,
                 timeout: 15 minutes,
-                feeBps: 150
+                feeBps: 150,
+                costBps: 0,
+                costFlat: 0
             })
         );
         registry = new NumberRegistry();

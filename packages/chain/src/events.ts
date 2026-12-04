@@ -11,12 +11,12 @@ const ACCESS_CONTROL = [
 ] as const;
 
 const ESCROW_CONFIG =
-  '(uint128 minReload, uint128 perReload, uint128 perAccountDay, uint128 globalDay, uint64 timeout, uint16 feeBps)';
+  '(uint128 minReload, uint128 perReload, uint128 perAccountDay, uint128 globalDay, uint64 timeout, uint16 feeBps, uint16 costBps, uint128 costFlat)';
 const TIERS = '(uint128 tier1, uint128 tier2, uint128 tier3)';
 
 export const ZELTO_EVENTS = {
   reloadEscrow: parseAbi([
-    'event ReloadOpened(uint256 indexed id, address indexed account, bytes32 indexed cardRef, uint256 amount, uint256 fee, uint64 deadline)',
+    'event ReloadOpened(uint256 indexed id, address indexed account, bytes32 indexed cardRef, uint256 amount, uint256 cost, uint256 fee, uint64 deadline)',
     'event ReloadFilled(uint256 indexed id, bytes32 providerRefHash)',
     'event ReloadRefunded(uint256 indexed id)',
     `event ConfigProposed(${ESCROW_CONFIG} config, uint64 eta)`,

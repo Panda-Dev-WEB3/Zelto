@@ -33,7 +33,9 @@ contract ReloadEscrowInvariantTest is Test {
                 perAccountDay: 1_000e6,
                 globalDay: 3_000e6,
                 timeout: 15 minutes,
-                feeBps: 150
+                feeBps: 150,
+                costBps: 310,
+                costFlat: 1.77e6
             })
         );
         vm.startPrank(admin);
@@ -66,7 +68,7 @@ contract ReloadEscrowInvariantTest is Test {
         uint256 sumOpen;
         for (uint256 id = 1; id < next; id++) {
             ReloadEscrow.Order memory o = escrow.orders(id);
-            if (o.status == ReloadEscrow.Status.Open) sumOpen += uint256(o.amount) + o.fee;
+            if (o.status == ReloadEscrow.Status.Open) sumOpen += uint256(o.amount) + o.cost + o.fee;
         }
         assertEq(escrow.openTotal(), sumOpen, "openTotal != sum of open orders");
         assertEq(usdc.balanceOf(address(escrow)), sumOpen, "escrow balance != sum of open orders");
@@ -97,7 +99,7 @@ contract ReloadEscrowInvariantTest is Test {
             total += usdc.balanceOf(handler.actors(j));
         }
         assertEq(total, handler.ghostMinted(), "USDC not conserved");
-        assertEq(usdc.balanceOf(settlement), handler.ghostFilledAmount(), "settlement != filled amounts");
+        assertEq(usdc.balanceOf(settlement), handler.ghostFilledAmount(), "settlement != filled amounts + costs");
         assertEq(usdc.balanceOf(feeRecipient), handler.ghostFilledFee(), "fee recipient != filled fees");
     }
 }

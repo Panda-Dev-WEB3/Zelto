@@ -36,7 +36,9 @@ contract ReloadEscrowTest is Test {
             perAccountDay: 1_000e6,
             globalDay: 5_000e6,
             timeout: 15 minutes,
-            feeBps: 150
+            feeBps: 150,
+            costBps: 0,
+            costFlat: 0
         });
     }
 
@@ -138,6 +140,14 @@ contract ReloadEscrowTest is Test {
         c = _defaultConfig();
         c.feeBps = escrow.MAX_FEE_BPS() + 1;
         _expectInvalid(c);
+
+        c = _defaultConfig();
+        c.costBps = escrow.MAX_COST_BPS() + 1;
+        _expectInvalid(c);
+
+        c = _defaultConfig();
+        c.costFlat = escrow.MAX_COST_FLAT() + 1;
+        _expectInvalid(c);
     }
 
     function test_validate_acceptsBoundaries() public {
@@ -147,7 +157,9 @@ contract ReloadEscrowTest is Test {
             perAccountDay: 1,
             globalDay: 1,
             timeout: escrow.MIN_TIMEOUT(),
-            feeBps: escrow.MAX_FEE_BPS()
+            feeBps: escrow.MAX_FEE_BPS(),
+            costBps: escrow.MAX_COST_BPS(),
+            costFlat: escrow.MAX_COST_FLAT()
         });
         vm.prank(admin);
         escrow.proposeConfig(c);
@@ -164,7 +176,7 @@ contract ReloadEscrowTest is Test {
         uint256 fee = 1.5e6;
         uint64 deadline = uint64(block.timestamp + 15 minutes);
         vm.expectEmit(address(escrow));
-        emit IReloadEscrow.ReloadOpened(1, alice, CARD, amount, fee, deadline);
+        emit IReloadEscrow.ReloadOpened(1, alice, CARD, amount, 0, fee, deadline);
         uint256 id = _open(alice, amount, _ref(1));
 
         assertEq(id, 1);
@@ -542,6 +554,65 @@ contract ReloadEscrowTest is Test {
         vm.prank(admin);
         escrow.unpause();
         _open(alice, 10e6, _ref(1));
+    }
+
+    // ---------------------------------------------------------------- supplier cost (izipay: 3% + $1.70 per top-up)
+
+    function _withIzipayCost() internal {
+        ReloadEscrow.Config memory c = _defaultConfig();
+        c.costBps = 310;
+        c.costFlat = 1.77e6;
+        vm.prank(admin);
+        escrow.proposeConfig(c);
+        vm.warp(block.timestamp + 48 hours);
+        escrow.executeConfig();
+    }
+
+    function test_cost_pulledAndPassedToSettlement() public {
+        _withIzipayCost();
+        (uint256 cost, uint256 fee, uint256 total) = escrow.quote(100e6);
+        assertEq(cost, 4.87e6); // 3.10 + 1.77
+        assertEq(fee, 1.5e6);
+        assertEq(total, 106.37e6);
+
+        uint64 deadline = uint64(block.timestamp + 15 minutes);
+        vm.expectEmit(address(escrow));
+        emit IReloadEscrow.ReloadOpened(1, alice, CARD, 100e6, 4.87e6, 1.5e6, deadline);
+        uint256 id = _open(alice, 100e6, _ref(1));
+        assertEq(escrow.orders(id).cost, 4.87e6);
+        assertEq(usdc.balanceOf(address(escrow)), 106.37e6);
+        assertEq(escrow.openTotal(), 106.37e6);
+        // the day cap counts the reload amount only
+        assertEq(escrow.accountDayTotal(alice, block.timestamp / 1 days), 100e6);
+
+        vm.prank(filler);
+        escrow.fill(id, PROVIDER_REF);
+        assertEq(usdc.balanceOf(settlement), 104.87e6);
+        assertEq(usdc.balanceOf(feeSplitter), 1.5e6);
+        assertEq(escrow.openTotal(), 0);
+    }
+
+    function test_cost_refundedInFull() public {
+        _withIzipayCost();
+        uint256 before = usdc.balanceOf(alice);
+        uint256 id = _open(alice, 100e6, _ref(1));
+        assertEq(usdc.balanceOf(alice), before - 106.37e6);
+        vm.warp(block.timestamp + 15 minutes);
+        escrow.refund(id);
+        assertEq(usdc.balanceOf(alice), before);
+        assertEq(usdc.balanceOf(settlement), 0);
+    }
+
+    /// The izipay cost settings always cover the supplier: paying A = amount + cost on an izipay invoice credits the
+    /// card with A * 0.97 - 1.70, which must be at least the reload amount.
+    function testFuzz_cost_coversIzipayCharge(uint256 amount) public {
+        _withIzipayCost();
+        amount = bound(amount, 5e6, 500e6);
+        (uint256 cost,,) = escrow.quote(amount);
+        uint256 invoice = amount + cost;
+        uint256 credited = invoice * 97 / 100 - 1.7e6;
+        assertGe(credited, amount);
+        assertLe(credited - amount, 0.06e6); // and does not overcharge by more than a few cents
     }
 
     // ---------------------------------------------------------------- views

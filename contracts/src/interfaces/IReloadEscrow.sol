@@ -5,12 +5,18 @@ pragma solidity 0.8.28;
 /// refunded in full to the account after the deadline. There is no third exit.
 interface IReloadEscrow {
     event ReloadOpened(
-        uint256 indexed id, address indexed account, bytes32 indexed cardRef, uint256 amount, uint256 fee, uint64 deadline
+        uint256 indexed id,
+        address indexed account,
+        bytes32 indexed cardRef,
+        uint256 amount,
+        uint256 cost,
+        uint256 fee,
+        uint64 deadline
     );
     event ReloadFilled(uint256 indexed id, bytes32 providerRefHash);
     event ReloadRefunded(uint256 indexed id);
 
-    /// @notice Pulls amount + fee USDC from msg.sender. `cardRef = keccak256(cardId, account, salt)`.
+    /// @notice Pulls amount + cost + fee USDC from msg.sender (cost: supplier charge to settlement; fee: Zelto margin). `cardRef = keccak256(cardId, account, salt)`.
     function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) external returns (uint256 id);
 
     /// @notice FILLER role only, before the deadline.
