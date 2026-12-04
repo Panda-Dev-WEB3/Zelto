@@ -13,6 +13,8 @@ optimizer = true
 optimizer_runs = 10_000
 # Reproducible builds: no metadata hash, so deployed bytecode can be compared like for like.
 bytecode_hash = "none"
+# The testnet deploy script records addresses for the TypeScript packages.
+fs_permissions = [{ access = "write", path = "./deployments" }]
 
 [fuzz]
 runs = 1024
