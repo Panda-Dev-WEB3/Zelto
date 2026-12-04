@@ -41,6 +41,15 @@
         "viem": "2.58.8",
       },
     },
+    "packages/cards": {
+      "name": "@zelto/cards",
+      "dependencies": {
+        "viem": "2.58.8",
+      },
+      "devDependencies": {
+        "@zelto/izipay-mock": "workspace:*",
+      },
+    },
     "packages/chain": {
       "name": "@zelto/chain",
       "dependencies": {
@@ -83,6 +92,9 @@
         "drizzle-orm": "0.45.4",
         "viem": "2.58.8",
       },
+    },
+    "services/izipay-mock": {
+      "name": "@zelto/izipay-mock",
     },
   },
   "packages": {
@@ -238,11 +250,15 @@
 
     "@zelto/api": ["@zelto/api@workspace:services/api"],
 
+    "@zelto/cards": ["@zelto/cards@workspace:packages/cards"],
+
     "@zelto/chain": ["@zelto/chain@workspace:packages/chain"],
 
     "@zelto/db": ["@zelto/db@workspace:packages/db"],
 
     "@zelto/indexer": ["@zelto/indexer@workspace:services/indexer"],
+
+    "@zelto/izipay-mock": ["@zelto/izipay-mock@workspace:services/izipay-mock"],
 
     "@zelto/web": ["@zelto/web@workspace:apps/web"],
 

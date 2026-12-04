@@ -1,0 +1,11 @@
+{
+  "name": "@zelto/izipay-mock",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/server.ts"
+  },
+  "scripts": {
+    "start": "bun run src/server.ts"
+  }
+}
