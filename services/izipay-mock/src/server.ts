@@ -5,7 +5,7 @@
  * Run: `bun run dev/izipay-mock/server.ts` (listens on 8090; host port 7290 in compose).
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { FAULTS, type Fault, invoice, MockState, type Network, publicCard, sha } from './state';
+import { FAULTS, type Fault, invoice, MockState, type Network, publicCard } from './state';
 import { type WebhookConfig, Webhooks } from './webhooks';
 
 export interface MockOptions {

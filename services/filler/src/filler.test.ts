@@ -282,6 +282,10 @@ describe('webhook ingestion', () => {
     const rows = await db.db.select().from(providerEvents);
     expect(rows.length).toBe(1);
     expect(rows[0]?.transactionId).toBe('t1');
-    expect(Object.values(rows[0] ?? {}).map(String).join(' ')).not.toContain('123456'); // no OTP stored
+    expect(
+      Object.values(rows[0] ?? {})
+        .map(String)
+        .join(' '),
+    ).not.toContain('123456'); // no OTP stored
   });
 });
