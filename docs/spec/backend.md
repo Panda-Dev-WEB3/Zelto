@@ -59,7 +59,7 @@ The supplier exists. Its API surface is not yet documented here. The adapter is 
 ## 3. Contracts
 
 ### 3.1 `ZeltoAccountFactory`
-Kernel v3 account factory with a WebAuthn validator (passkey) as the sudo validator. Accounts are deployed with CREATE2, so the address is known before the first deposit. Recovery: a second passkey on another device, plus an optional guardian Safe chosen by the user. Zelto holds no recovery power.
+Kernel v3 account factory with a WebAuthn validator (passkey) as the sudo validator. Accounts are deployed with CREATE2, so the address is known before the first deposit. Recovery: a second passkey on another device, an optional Google/Apple signer (MetaMask Embedded Wallets key on the ZeroDev ECDSA validator, equal to the passkey; see `docs/superpowers/specs/2026-12-04-google-apple-second-signer-design.md`), plus an optional guardian Safe chosen by the user. Zelto holds no recovery power and never runs the login verifier for that signer.
 
 ### 3.2 `ReloadEscrow`
 ```solidity
@@ -168,13 +168,14 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 - `filler` chaos test: kill the supplier mid-reload 100 times. Each time the order must end refunded or filled, never stuck.
 - Admin-path test: no function in any deployed contract can move an open order's funds or a user's balance (scripted selector scan plus manual review).
 - A security review by an outside reviewer before mainnet. Findings go private first.
-- Launch gates: the RIP-7212 check is done, Relay into 99901 is tested with real money, canonical exit time is measured once, the status page is live, and the "if the card program stops" page is published.
+- Launch gates: the RIP-7212 check is done, the ECDSA validator for the Google/Apple signer is on 99901, Relay into 99901 is tested with real money, canonical exit time is measured once, the status page is live, and the "if the card program stops" page is published.
 
 ## 10. Milestones (one Claude Code session each)
 
 | # | Milestone | Done when |
 |---|---|---|
 | M1 | Repo, CI, Elysium configs, RIP-7212 probe, Kernel + WebAuthn account on Robinhood testnet 46630 | Passkey account deploys and sends USDC on testnet |
+| M1b | Google/Apple second signer: ECDSA validator install, equal-key sends, recovery path | ECDSA-only UserOp sends USDC; ECDSA key installs a new passkey that then sends USDC |
 | M2 | `ReloadEscrow` + invariant tests | 100% branch coverage, invariants hold for 10k runs |
 | M3 | `FeeSplitter`, `CashbackDistributor`, `NumberRegistry`, ZELT + staking | Unit and fork tests green |
 | M4 | Indexer + Postgres schema + API auth | Events land in the DB within 1 s on testnet |
@@ -190,5 +191,6 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 - A filled reload is off chain under the card program. Zelto cannot claw it back or prove on chain that it landed.
 - The cashback rate depends on fee volume. It is paid from collected fees only and can scale down.
 - Elysium has one sequencer. If it stops, balances are safe but reloads pause. Users can force-include through the HyperEVM delayed inbox.
+- A user who turns on the Google/Apple signer gives it full power over the account. Whoever takes over that Google or Apple login can move everything.
 - No ID upload in the app does not mean the card program has no rules. Its terms win.
 - Unverified until tested: RIP-7212 on 99901, Relay fees and fill times into 99901, the real canonical exit time, and every supplier capability in §2.
