@@ -9,6 +9,7 @@
     "@noble/curves": "2.4.0",
     "@noble/hashes": "2.4.0",
     "@zelto/chain": "workspace:*",
+    "@zerodev/ecdsa-validator": "5.4.9",
     "@zerodev/passkey-validator": "5.6.1",
     "@zerodev/sdk": "5.5.12",
     "@zerodev/webauthn-key": "5.5.1",

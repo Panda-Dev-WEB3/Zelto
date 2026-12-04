@@ -50,11 +50,15 @@ export const GAS = {
   preVerification: 80_000n,
 } as const;
 
+/** Per-op overrides, e.g. a higher call gas limit for a batch of account-admin calls. */
+export type SendOptions = { callGasLimit?: bigint };
+
 /** Builds and signs a v0.7 UserOperation for `calls`. Deploys the account in the same op if needed. */
 export async function buildUserOp(
   publicClient: PublicClient<Transport, Chain>,
   account: SmartAccountLike,
   calls: readonly Call[],
+  opts: SendOptions = {},
 ): Promise<UserOperation<'0.7'>> {
   const deployed = await account.isDeployed();
   const [nonce, callData, fees] = await Promise.all([
@@ -68,7 +72,7 @@ export async function buildUserOp(
     nonce,
     ...(factoryArgs.factory ? { factory: factoryArgs.factory, factoryData: factoryArgs.factoryData } : {}),
     callData,
-    callGasLimit: GAS.call,
+    callGasLimit: opts.callGasLimit ?? GAS.call,
     verificationGasLimit: deployed ? GAS.verification : GAS.verificationDeploy,
     preVerificationGas: GAS.preVerification,
     maxFeePerGas: fees.maxFeePerGas,
@@ -161,8 +165,9 @@ export async function sendCalls(
   bundler: Bundler,
   account: SmartAccountLike,
   calls: readonly Call[],
+  opts: SendOptions = {},
 ): Promise<UserOpResult> {
-  const op = await buildUserOp(publicClient, account, calls);
+  const op = await buildUserOp(publicClient, account, calls, opts);
   const res = await bundler.send(op);
   if (!res.success)
     throw new Error(`UserOperation reverted (${res.userOpHash}): ${res.revertReason ?? 'no reason'}`);
