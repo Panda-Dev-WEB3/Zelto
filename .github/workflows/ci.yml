@@ -52,11 +52,12 @@ jobs:
           version: v1.8.1
       - run: forge build
         working-directory: contracts
-      - name: Tests (invariants at 10,000 runs)
+      - name: Tests (invariants at 10,000 runs; fork test against testnet 46630)
         run: forge test
         working-directory: contracts
         env:
           FOUNDRY_PROFILE: ci
+          FORK_TESTS: "1"
       - name: Coverage gate (100% lines and branches on src/)
         run: bun run contracts:coverage
 
