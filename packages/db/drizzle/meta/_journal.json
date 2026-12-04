@@ -29,6 +29,13 @@
       "when": 1796397058081,
       "tag": "0003_topups_no_fk",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796403955102,
+      "tag": "0004_autoreload",
+      "breakpoints": true
     }
   ]
 }

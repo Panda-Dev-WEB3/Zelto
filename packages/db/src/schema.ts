@@ -208,5 +208,45 @@ export const providerEvents = pgTable(
   (t) => [uniqueIndex('provider_events_dedupe').on(t.provider, t.eventId)],
 );
 
+// ------------------------------------------------------------------ auto-reload (M6)
+
+/** One active auto-reload permission per account (backend spec §5). Amounts in USDC. */
+export const autoreloadPolicies = pgTable('autoreload_policies', {
+  accountId: uuid('account_id')
+    .primaryKey()
+    .references(() => accounts.id),
+  cardId: uuid('card_id')
+    .notNull()
+    .references(() => cards.id),
+  floor: usdc('floor').notNull(),
+  target: usdc('target').notNull(),
+  dailyCap: usdc('daily_cap').notNull(),
+  maxPerReload: usdc('max_per_reload').notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  /** Kernel permission id (bytes4) and the nonce its session key was derived with. */
+  permissionId: text('permission_id').notNull(),
+  keyNonce: integer('key_nonce').notNull(),
+  sessionKeyAddr: text('session_key_addr').notNull(),
+  active: boolean('active').notNull().default(true),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Every keeper decision (spec §4: "logs every decision"). */
+export const autoreloadRuns = pgTable(
+  'autoreload_runs',
+  {
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    accountId: uuid('account_id').notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+    decision: text('decision').notNull(),
+    balanceUsd: usdc('balance_usd'),
+    amountUsd: usdc('amount_usd'),
+    userOpHash: text('user_op_hash'),
+    txHash: text('tx_hash'),
+    note: text('note'),
+  },
+  (t) => [index('autoreload_runs_account_idx').on(t.accountId, t.at)],
+);
+
 /** Projection tables, in the order they are cleared before a rebuild (children first). */
 export const PROJECTION_TABLES = sql`fees, reload_orders, cashback_claims, cashback_epochs, stakes`;

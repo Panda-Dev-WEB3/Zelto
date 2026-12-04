@@ -14,6 +14,7 @@
         "@zelto/filler": "workspace:*",
         "@zelto/indexer": "workspace:*",
         "@zelto/izipay-mock": "workspace:*",
+        "@zelto/keeper": "workspace:*",
         "drizzle-orm": "0.45.4",
         "viem": "2.58.8",
       },
@@ -111,6 +112,16 @@
     },
     "services/izipay-mock": {
       "name": "@zelto/izipay-mock",
+    },
+    "services/keeper": {
+      "name": "@zelto/keeper",
+      "dependencies": {
+        "@zelto/account": "workspace:*",
+        "@zelto/cards": "workspace:*",
+        "@zelto/db": "workspace:*",
+        "drizzle-orm": "0.45.4",
+        "viem": "2.58.8",
+      },
     },
   },
   "packages": {
@@ -277,6 +288,8 @@
     "@zelto/indexer": ["@zelto/indexer@workspace:services/indexer"],
 
     "@zelto/izipay-mock": ["@zelto/izipay-mock@workspace:services/izipay-mock"],
+
+    "@zelto/keeper": ["@zelto/keeper@workspace:services/keeper"],
 
     "@zelto/web": ["@zelto/web@workspace:apps/web"],
 

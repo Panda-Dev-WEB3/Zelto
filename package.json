@@ -32,7 +32,9 @@
     "m4:testnet": "bun run scripts/m4-latency.ts --testnet",
     "check:abis": "bun run scripts/check-abis.ts",
     "test:local:m5": "bun run scripts/m5-e2e.ts --local",
-    "m5:testnet": "bun run scripts/m5-e2e.ts --testnet"
+    "m5:testnet": "bun run scripts/m5-e2e.ts --testnet",
+    "test:local:m6": "bun run scripts/m6-e2e.ts --local",
+    "m6:testnet": "bun run scripts/m6-e2e.ts --testnet"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
@@ -46,6 +48,7 @@
     "@zelto/chain": "workspace:*",
     "@zelto/db": "workspace:*",
     "@zelto/indexer": "workspace:*",
+    "@zelto/keeper": "workspace:*",
     "@zelto/izipay-mock": "workspace:*",
     "@zelto/cards": "workspace:*",
     "@zelto/filler": "workspace:*",

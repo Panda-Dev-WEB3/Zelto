@@ -91,6 +91,7 @@ A Kernel permission (ERC-7579 policy) installed on the user's account:
 - The session key may call only `ReloadEscrow.open`, with `cardRef` equal to the user's registered card.
 - Stored per account: `floor`, `target`, `dailyCap`, `maxPerReload`, and an expiry of at most 90 days (renewable).
 - The keeper holds the session key. Even fully compromised, it can only move the user's USDC into their own card's reload escrow, within the caps.
+- Built as `AutoReloadPolicy` + `SessionKeySigner` (one Kernel permission). The policy accepts only one plain call (no value, batch or delegatecall) to `open` on the registered escrow with the registered `cardRef`, `amount <= maxPerReload`, and the day's total within `dailyCap`. The keeper declares the UTC day in the policy's signature slot, and the policy returns a validity window of exactly that day (capped at expiry), so validation reads no clock and only account-keyed storage (ERC-7562: works with public bundlers). The permission cannot produce ERC-1271 signatures. Session keys are derived, not stored: HKDF(keeper secret, account, nonce). Turning on (install + `execute` access + escrow allowance) and revoking are one passkey-signed UserOp each.
 
 ### 3.4 `FeeSplitter`
 Takes USDC fees and splits them by fixed basis points: 8000 to `CashbackDistributor`, 1000 to treasury multisig, 500 to `ZELTStaking` (funds tier perks such as fee rebates; never paid out pro rata as revenue), 500 to a burn router (buys $ZELT on its graduated DEX pool through a once-set swap adapter, capped at 2% price impact, and burns it; it never buys on the launchpad bonding curve, and holds the USDC until the pool exists). The split is immutable.
@@ -187,7 +188,7 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 | M3 | `FeeSplitter`, `CashbackDistributor`, `NumberRegistry`, `ZELTStaking`, burn router (ZELT itself comes from the launchpad) | Unit and fork tests green |
 | M4 | Indexer + Postgres schema + API auth | Events land in the DB within 1 s on testnet |
 | M5 | `card-adapter` (izipay) against the sandbox (ported izipay mock) + `filler` + refund keeper | End-to-end reload on the sandbox, refund path proven (`bun run m5:testnet`) |
-| M6 | `AutoReloadPolicy` + keeper | Session key cannot call anything but `open` to the user's own card |
+| M6 | `AutoReloadPolicy` + `SessionKeySigner` + keeper | Session key cannot call anything but `open` to the user's own card (`bun run m6:testnet`: 15+ other uses refused at validation) |
 | M7 | Cashback engine + claim UI | Simulated week pays the right leaves, pro-rata scaling tested |
 | M8 | Web app: onboarding, card, reload, auto-reload, freeze, pay-a-user, statements | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |
 | M9 | Risk service, geofence, status page, provider B stub | Chaos and admin-path tests pass |

@@ -132,3 +132,5 @@ jobs:
         run: bun run test:local:m4-auth
       - name: M5 reload filled via izipay sandbox + refund path (local clone of 46630)
         run: bun run test:local:m5
+      - name: M6 auto-reload session key (only open() to own card; local clone of 46630)
+        run: bun run test:local:m6
