@@ -32,7 +32,6 @@ const log = (...a: unknown[]) => console.log('[m4]', ...a);
 const escrowAbi = parseAbi([
   'function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) returns (uint256)',
   'function fill(uint256 id, bytes32 providerRefHash)',
-  'event ReloadOpened(uint256 indexed id, address indexed account, bytes32 indexed cardRef, uint256 amount, uint256 fee, uint64 deadline)',
 ]);
 const usdcAbi = parseAbi([
   'function mint(address to, uint256 amount)',
