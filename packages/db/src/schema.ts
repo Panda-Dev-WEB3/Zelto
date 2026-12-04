@@ -8,6 +8,7 @@
 import { sql } from 'drizzle-orm';
 import {
   bigint,
+  bigserial,
   boolean,
   char,
   customType,
@@ -20,6 +21,7 @@ import {
   smallint,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
 
@@ -106,9 +108,7 @@ export const reloadOrders = pgTable(
 );
 
 export const fees = pgTable('fees', {
-  orderId: bigint('order_id', { mode: 'bigint' })
-    .primaryKey()
-    .references(() => reloadOrders.id),
+  orderId: bigint('order_id', { mode: 'bigint' }).primaryKey(), // projection, rebuilt together with reload_orders
   amount: usdc('amount').notNull(),
   fillTx: text('fill_tx').notNull(),
   at: timestamp('at', { withTimezone: true }).notNull(),
@@ -142,6 +142,71 @@ export const stakes = pgTable('stakes', {
   lockedUntil: timestamp('locked_until', { withTimezone: true }).notNull(),
   updatedTx: text('updated_tx').notNull(),
 });
+
+// ------------------------------------------------------------------ cards (M5) - operational state, not projections
+
+/** One virtual card per account at the supplier. `cardRef` = keccak256(providerCardId, account, salt) goes on chain. */
+export const cards = pgTable('cards', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  accountId: uuid('account_id')
+    .notNull()
+    .references(() => accounts.id),
+  provider: text('provider').notNull(),
+  providerCardId: text('provider_card_id').notNull().unique(),
+  cardRef: text('card_ref').notNull().unique(),
+  salt: text('salt').notNull(),
+  status: text('status', { enum: ['pending_payment', 'issued', 'frozen', 'closed'] }).notNull(),
+  last4: char('last4', { length: 4 }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const TOPUP_STATUSES = [
+  'claimed', // the filler owns this order (single writer)
+  'skipped', // not attempted (unknown card, too late, limits, risk): refunds at the deadline
+  'requesting', // top-up request about to be sent (persisted first: a crash here means "unknown")
+  'invoiced', // izipay returned the invoice
+  'paying', // invoice payment about to be sent (persisted first)
+  'paid', // invoice paid; waiting for topup.completed
+  'completed', // card credited; escrow fill pending
+  'filled', // escrow fill confirmed on chain
+  'failed', // supplier or payment definitely did not happen: refunds at the deadline
+  'review', // outcome unknown or money moved on one side only: an operator must look
+] as const;
+
+/** The filler's record of one reload order (spec §4 filler: single writer per order). */
+export const cardTopups = pgTable('card_topups', {
+  // No foreign key to reload_orders: that projection is truncated and rebuilt on a reorg; this state must survive.
+  orderId: bigint('order_id', { mode: 'bigint' }).primaryKey(),
+  cardId: uuid('card_id').references(() => cards.id),
+  status: text('status', { enum: TOPUP_STATUSES }).notNull(),
+  creditCents: bigint('credit_cents', { mode: 'bigint' }),
+  invoiceCents: bigint('invoice_cents', { mode: 'bigint' }),
+  topupId: text('topup_id'),
+  paymentId: text('payment_id'),
+  invoice: jsonb('invoice'),
+  paidAt: timestamp('paid_at', { withTimezone: true }),
+  providerTxId: text('provider_tx_id'),
+  fillTx: text('fill_tx'),
+  note: text('note'),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Verified supplier webhooks (identifiers only), deduplicated by event id. */
+export const providerEvents = pgTable(
+  'provider_events',
+  {
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    provider: text('provider').notNull(),
+    eventId: text('event_id').notNull(),
+    type: text('type').notNull(),
+    providerCardId: text('provider_card_id'),
+    paymentId: text('payment_id'),
+    topupId: text('topup_id'),
+    transactionId: text('transaction_id'),
+    receivedAt: timestamp('received_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('provider_events_dedupe').on(t.provider, t.eventId)],
+);
 
 /** Projection tables, in the order they are cleared before a rebuild (children first). */
 export const PROJECTION_TABLES = sql`fees, reload_orders, cashback_claims, cashback_epochs, stakes`;

@@ -234,3 +234,28 @@ describe('sessions', () => {
     expect(await res.json()).toEqual({ ok: true });
   });
 });
+
+describe('izipay webhook endpoint', () => {
+  const HOOK = 'whsec_api_test';
+  const sign = (body: string) => new Bun.CryptoHasher('sha256', HOOK).update(body).digest('hex');
+  const post = (app: ReturnType<typeof createApp>, body: string, sig: string | null) =>
+    app.fetch(
+      new Request('http://api.test/webhooks/izipay', {
+        method: 'POST',
+        body,
+        headers: sig ? { 'x-izipay-signature': sig } : {},
+      }),
+    );
+
+  test('accepts signed events, refuses unsigned or malformed ones, and is absent without a secret', async () => {
+    const app = createApp(auth, { izipayWebhookSecret: HOOK });
+    const body = JSON.stringify({ id: 'evt_9', type: 'card.issued', created: 1, data: { card_id: 'c9' } });
+    expect((await post(app, body, sign(body))).status).toBe(200);
+    expect((await post(app, body, null)).status).toBe(401);
+    expect((await post(app, body, sign(`${body} `))).status).toBe(401);
+    expect((await post(app, '{"id":"bad id","type":"x"}', sign('{"id":"bad id","type":"x"}'))).status).toBe(
+      400,
+    );
+    expect((await post(createApp(auth), body, sign(body))).status).toBe(404);
+  });
+});

@@ -1,0 +1,17 @@
+{
+  "name": "@zelto/filler",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@zelto/cards": "workspace:*",
+    "@zelto/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "viem": "2.58.8"
+  },
+  "devDependencies": {
+    "@zelto/izipay-mock": "workspace:*"
+  }
+}
