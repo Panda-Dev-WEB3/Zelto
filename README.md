@@ -18,7 +18,8 @@ Status: building. Nothing is live.
 |---|---|
 | `packages/chain` | Chain definitions (Elysium 99901, Robinhood testnet 46630), address book of AA infrastructure, RIP-7212 probe, CREATE2 deployer |
 | `packages/account` | Passkey Kernel v3.3 account (ZeroDev WebAuthn validator 0.0.3, EntryPoint v0.7), software passkey for tests, `SelfBundler` |
-| `contracts` | Foundry. `MockUSDC` (test-only, refuses Elysium mainnet) |
+| `contracts` | Foundry. `ReloadEscrow` (spec §3.2: two exits, fill or refund; caps behind a 48 h delay), `MockUSDC` (test-only, refuses Elysium mainnet) |
+| `scripts/m1b-e2e.ts` | M1b end to end: Google/Apple second signer, equal-key sends, recovery |
 | `scripts/m1-e2e.ts` | M1 end to end: counterfactual passkey account deploys and sends USDC |
 
 ## Running
@@ -26,6 +27,8 @@ Status: building. Nothing is live.
 ```sh
 bun install
 cd contracts && forge build && forge test && cd ..
+bun run contracts:coverage # 100% line + branch coverage gate on contracts/src
+bun run contracts:test:ci  # invariants at 10,000 runs (about 7 min)
 bun run test           # unit tests
 bun run probe:p256     # RIP-7212 + infra check on testnet 46630 (or pass an RPC URL)
 bun run test:local     # M1 on a local anvil carrying testnet 46630's contract code

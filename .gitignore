@@ -11,3 +11,4 @@ broadcast/
 reference/
 # Private, local only: security reports, notes
 private/
+lcov.info

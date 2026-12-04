@@ -14,7 +14,9 @@
     "probe:p256": "bun run packages/chain/src/probe-cli.ts",
     "typecheck": "tsc --noEmit -p .",
     "lint": "biome check .",
-    "contracts:test": "cd contracts && forge test"
+    "contracts:test": "cd contracts && forge test",
+    "contracts:test:ci": "cd contracts && FOUNDRY_PROFILE=ci forge test",
+    "contracts:coverage": "cd contracts && forge coverage --report lcov --no-match-contract Invariant && cd .. && bun run scripts/coverage-gate.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

@@ -22,19 +22,29 @@ jobs:
       - run: bun run lint
       - run: bun run test
 
+  # Unit + fuzz tests, invariants at 10,000 runs (ci profile, spec M2), and 100% line/branch coverage on src/.
   contracts:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: 1.4.2
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1
         with:
           version: v1.8.1
       - run: forge build
         working-directory: contracts
-      - run: forge test
+      - name: Tests (invariants at 10,000 runs)
+        run: forge test
         working-directory: contracts
+        env:
+          FOUNDRY_PROFILE: ci
+      - name: Coverage gate (100% lines and branches on src/)
+        run: bun run contracts:coverage
 
   # M1 end to end on a local anvil carrying Robinhood testnet 46630's contract code (reads code from the
   # public testnet RPC; sends nothing there). Runs both P-256 paths: precompile and Solidity fallback.
