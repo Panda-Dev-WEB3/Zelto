@@ -41,7 +41,8 @@ const LEFTOVERS = [
   /chatgpt\.site/i,
   /<!-- Published /,
 ];
-const LOCAL_REF = /["'`(]\/((?:assets|fonts|modules|sections)\/[^"'`)\s?#,]+)/g;
+// Stops at a backslash: inside escaped strings a path is followed by e.g. \" (Windows would treat it as a separator).
+const LOCAL_REF = /["'`(]\/((?:assets|fonts|modules|sections)\/[^"'`)\s?#,\\]+)/g;
 
 for (const f of files) {
   const s = readFileSync(f, 'utf8');
