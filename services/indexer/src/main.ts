@@ -15,7 +15,11 @@ const rpc = process.env.ROBINHOOD_TESTNET_RPC_URL ?? ROBINHOOD_TESTNET_RPC;
 
 await runMigrations();
 const { db } = connect();
-const client = createPublicClient({ chain: withRpc(robinhoodTestnet, rpc), transport: http(rpc) });
+// batch: head and logs of a poll go out as one JSON-RPC batch (one round trip, one node).
+const client = createPublicClient({
+  chain: withRpc(robinhoodTestnet, rpc),
+  transport: http(rpc, { batch: true }),
+});
 const indexer = new Indexer(db, viemSource(client), deploymentFor(chainId));
 console.log(`[indexer] chain ${chainId} from block ${deploymentFor(chainId).startBlock}`);
 indexer.run(250, (r) => {

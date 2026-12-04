@@ -1,8 +1,8 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { ZELTO_EVENTS, type ZeltoContract, type ZeltoDeployment } from '@zelto/chain';
 import { accounts, cashbackClaims, cashbackEpochs, chainLogs, fees, reloadOrders, stakes } from '@zelto/db';
 import { testDb } from '@zelto/db/testing';
-import { asc } from 'drizzle-orm';
+import { asc, desc, eq } from 'drizzle-orm';
 import {
   type Abi,
   type AbiEvent,
@@ -14,7 +14,7 @@ import {
   parseUnits,
   toHex,
 } from 'viem';
-import { Indexer } from './indexer';
+import { Indexer, MAX_RANGE } from './indexer';
 import type { LogSource, RawLog } from './source';
 
 const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address;
@@ -79,13 +79,22 @@ class FakeChain implements LogSource {
     this.salt++;
   }
 
-  head = async () => this.headNumber;
+  /** Whether logs carry `blockTime` (like RPCs that return `blockTimestamp`); otherwise blockTime() is used. */
+  withTimestamps = true;
+  blockTimeCalls = 0;
+
   finalized = async () => this.finalizedNumber;
-  blockTime = async (n: bigint) => this.blocks.get(n)?.time ?? new Date(0);
-  logs = async (_a: Address[], from: bigint, to: bigint) => {
+  blockTime = async (n: bigint) => {
+    this.blockTimeCalls++;
+    return this.blocks.get(n)?.time ?? new Date(0);
+  };
+  poll = async (_a: Address[], from: bigint, to?: bigint) => {
     const out: RawLog[] = [];
-    for (let n = from; n <= to; n++) out.push(...(this.blocks.get(n)?.logs ?? []));
-    return out;
+    for (let n = from; n <= (to ?? this.headNumber); n++) {
+      const b = this.blocks.get(n);
+      for (const l of b?.logs ?? []) out.push(this.withTimestamps ? { ...l, blockTime: b?.time } : l);
+    }
+    return { head: this.headNumber, logs: out };
   };
 }
 
@@ -113,6 +122,7 @@ beforeEach(async () => {
   await db.reset();
   chain = new FakeChain();
   indexer = new Indexer(db.db, chain, DEPLOYMENT);
+  await indexer.poll(); // a running indexer already knows the head (it reads one block to learn it)
 });
 
 const snapshot = async () => ({
@@ -214,7 +224,7 @@ describe('indexer', () => {
     // the result equals indexing the final chain from scratch
     await db.reset();
     const fresh = new Indexer(db.db, chain, DEPLOYMENT);
-    await fresh.poll();
+    while ((await fresh.poll())?.to !== chain.headNumber) {}
     const rebuilt = await snapshot();
     expect(rebuilt.orders).toEqual(after.orders);
     expect(rebuilt.fees).toEqual(after.fees);
@@ -236,7 +246,14 @@ describe('indexer', () => {
     chain.mine(opened(1n, ALICE, '10'));
     chain.mine(opened(2n, BOB, '20'));
     chain.finalizedNumber = 100n;
-    await indexer.poll();
+    await indexer.poll(); // within the 5 s refresh window: the finalized tag is not re-read yet
+    expect((await db.db.select().from(chainLogs)).every((r) => !r.finalized)).toBe(true);
+    setSystemTime(new Date(Date.now() + 6_000));
+    try {
+      await indexer.poll();
+    } finally {
+      setSystemTime();
+    }
     const rows = await db.db.select().from(chainLogs).orderBy(asc(chainLogs.blockNumber));
     expect(rows.map((r) => r.finalized)).toEqual([true, false]);
   });
@@ -251,5 +268,90 @@ describe('indexer', () => {
     expect(await indexer.poll()).toBeNull(); // head 99 < start 100
     chain.mine();
     expect(await indexer.poll()).toEqual({ from: 100n, to: 100n, inserted: 0 });
+  });
+});
+
+describe('indexer RPC use', () => {
+  test('block times come from the logs when the RPC provides them, else one lookup per block', async () => {
+    chain.mine(opened(1n, ALICE, '10'), opened(2n, BOB, '20'));
+    await indexer.poll();
+    expect(chain.blockTimeCalls).toBe(0);
+    chain.withTimestamps = false;
+    chain.mine(opened(3n, ALICE, '30'), opened(4n, BOB, '40'));
+    await indexer.poll();
+    expect(chain.blockTimeCalls).toBe(1);
+    const [row] = await db.db
+      .select()
+      .from(chainLogs)
+      .where(eq(chainLogs.logIndex, 1))
+      .orderBy(desc(chainLogs.blockNumber));
+    expect(row?.blockTime).toEqual(chain.blocks.get(row?.blockNumber ?? 0n)?.time);
+  });
+
+  test('a (re)started indexer learns the head with one block, catches up in bounded ranges, then follows', async () => {
+    chain.mine(opened(1n, ALICE, '10'));
+    for (let i = 0; i < 2_500; i++) chain.mine();
+    chain.mine(opened(2n, BOB, '20'));
+
+    const restarted = new Indexer(db.db, chain, DEPLOYMENT);
+    const r1 = await restarted.poll(); // head unknown: one block
+    expect(r1?.to).toBe(r1?.from);
+    const r2 = await restarted.poll(); // far behind: bounded
+    expect(r2 && r2.to - r2.from + 1n).toBe(MAX_RANGE);
+    let r = r2;
+    while (r && r.to < chain.headNumber) r = await restarted.poll();
+    expect(r?.to).toBe(chain.headNumber);
+    expect((await snapshot()).orders.length).toBe(2);
+  });
+
+  test('an RPC error makes the next poll start small again', async () => {
+    chain.mine(opened(1n, ALICE, '10'));
+    await indexer.poll();
+    await indexer.poll();
+    const original = chain.poll;
+    chain.poll = async () => {
+      throw new Error('range too large');
+    };
+    expect(indexer.poll()).rejects.toThrow('range too large');
+    chain.poll = original;
+    const r = await indexer.poll();
+    expect(r?.to).toBe(r?.from); // one-block probe after the error
+  });
+});
+
+describe('indexer run loop', () => {
+  test('run() indexes without an onPoll callback, and stop() waits for the loop', async () => {
+    chain.mine(opened(1n, ALICE, '10'));
+    const stop = indexer.run(10);
+    for (let i = 0; i < 200 && (await snapshot()).orders.length === 0; i++) await Bun.sleep(10);
+    await stop();
+    expect((await snapshot()).orders).toEqual(['1:open:10.000000:0.150000']);
+    expect(indexer.polls).toBeGreaterThan(0);
+  });
+
+  test('run() reports errors and keeps polling', async () => {
+    const errors: unknown[] = [];
+    const original = chain.poll;
+    let fail = 2;
+    chain.poll = async (...a) => {
+      if (fail-- > 0) throw new Error('rpc down');
+      return original(...a);
+    };
+    chain.mine(opened(1n, ALICE, '10'));
+    const stop = indexer.run(10, undefined, (e) => errors.push(e));
+    for (let i = 0; i < 200 && (await snapshot()).orders.length === 0; i++) await Bun.sleep(10);
+    await stop();
+    expect(errors.length).toBe(2);
+    expect((await snapshot()).orders.length).toBe(1);
+  });
+
+  test('a stalled poll is reported with its stage', async () => {
+    const errors: string[] = [];
+    chain.poll = () => new Promise(() => {}); // never answers
+    const stop = indexer.run(10, undefined, (e) => errors.push(String(e)), 50);
+    for (let i = 0; i < 300 && errors.length === 0; i++) await Bun.sleep(10);
+    void stop(); // the hung poll never finishes; do not await it
+    expect(errors[0]).toContain('stalled');
+    expect(errors[0]).toContain('stage rpc');
   });
 });

@@ -58,7 +58,9 @@ async function main() {
 
   await runMigrations();
   const { db, close } = connect();
-  const indexer = new Indexer(db, viemSource(publicClient), d);
+  // The indexer gets its own client with JSON-RPC batching (head + logs in one round trip).
+  const indexerClient = createPublicClient({ chain, transport: http(rpc, { batch: true }) });
+  const indexer = new Indexer(db, viemSource(indexerClient), d);
 
   // Catch up first, so the measurement is about new events only.
   const target = await publicClient.getBlockNumber();
@@ -68,7 +70,19 @@ async function main() {
     if (s && s.nextBlock > target) break;
   }
   log(`indexer caught up to block ${target}`);
-  const stop = indexer.run(250, undefined, (e) => console.error('[m4] indexer error', e));
+  const debug = process.env.M4_DEBUG === '1';
+  const stop = indexer.run(
+    250,
+    debug ? (r) => console.log('[m4] poll', r ? `${r.from}-${r.to} +${r.inserted}` : 'idle') : undefined,
+    (e) => console.error('[m4] indexer error', e),
+  );
+  const heartbeat = setInterval(() => {
+    if (!debug) return;
+    const p = indexer.position;
+    log(
+      `heartbeat: polls ${indexer.polls}, idle ${indexer.idlePolls}, next ${p.nextBlock}, head ${p.lastHead}, stage ${p.stage}`,
+    );
+  }, 5_000);
 
   try {
     // Funding and allowance for the relayer (it acts as the account here).
@@ -178,7 +192,8 @@ async function main() {
     if (!(summary.p95 < 1000)) throw new Error(`p95 ${summary.p95} ms is not under 1 s`);
     log('M4 passed: events land in the DB within 1 s on testnet');
   } finally {
-    stop();
+    clearInterval(heartbeat);
+    await stop();
     await close();
   }
 }
