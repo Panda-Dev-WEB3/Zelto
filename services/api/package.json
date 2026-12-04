@@ -1,0 +1,25 @@
+{
+  "name": "@zelto/api",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./src/router": "./src/router.ts"
+  },
+  "scripts": {
+    "start": "bun run src/main.ts"
+  },
+  "dependencies": {
+    "@trpc/server": "11.35.1",
+    "@zelto/chain": "workspace:*",
+    "@zelto/db": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "hono": "4.13.23",
+    "jose": "6.2.19",
+    "viem": "2.58.8",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@trpc/client": "11.35.1"
+  }
+}

@@ -21,7 +21,16 @@
     "contracts:coverage": "cd contracts && forge coverage --report lcov --no-match-contract Invariant && cd .. && bun run scripts/coverage-gate.ts",
     "web:build": "bun run --cwd apps/web build",
     "web:check": "bun run --cwd apps/web check",
-    "web:dev": "bun run --cwd apps/web dev"
+    "web:dev": "bun run --cwd apps/web dev",
+    "db:up": "docker compose up -d --wait db",
+    "db:migrate": "bun run packages/db/src/migrate.ts",
+    "db:generate": "bun run --cwd packages/db generate",
+    "test:services": "bun test services",
+    "test:local:m4-auth": "bun run scripts/m4-auth-e2e.ts --local",
+    "indexer": "bun run services/indexer/src/main.ts",
+    "api": "bun run services/api/src/main.ts",
+    "m4:testnet": "bun run scripts/m4-latency.ts --testnet",
+    "check:abis": "bun run scripts/check-abis.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
@@ -30,6 +39,10 @@
   },
   "dependencies": {
     "@zelto/account": "workspace:*",
+    "@zelto/api": "workspace:*",
+    "@zelto/db": "workspace:*",
+    "@zelto/indexer": "workspace:*",
+    "@trpc/client": "11.35.1",
     "@zelto/chain": "workspace:*",
     "viem": "2.58.8"
   }
