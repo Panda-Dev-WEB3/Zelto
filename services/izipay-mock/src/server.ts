@@ -331,6 +331,33 @@ export function createMock(opts: MockOptions) {
       );
       return ok({ sent: true, code });
     }
+    // Zelto addition: simulate card usage (purchases, refunds, other credits) on an issued card, as the live card
+    // network would, with the card.transaction webhook izipay sends for it.
+    if (req.method === 'POST' && url.pathname === '/__mock/spend') {
+      const body = parseBody(raw) ?? {};
+      const card = typeof body.card_id === 'string' ? state.cards.get(body.card_id) : undefined;
+      if (!card) return fail(404, 'NOT_FOUND', 'Card not found');
+      const amount = num(body.amount);
+      const type = typeof body.type === 'string' ? body.type : 'purchase';
+      if (!Number.isFinite(amount) || amount <= 0)
+        return fail(400, 'VALIDATION_ERROR', 'amount must be positive');
+      const isCredit = type !== 'purchase';
+      const tx = state.addTx(card.card_id, {
+        amount,
+        type,
+        status: typeof body.status === 'string' ? body.status : 'success',
+        currency: 'USD',
+        is_credit: isCredit,
+        merchant: typeof body.merchant === 'string' ? body.merchant : null,
+        // backdating (sandbox only): lets a test fill a past week
+        ...(typeof body.date === 'string' && !Number.isNaN(Date.parse(body.date))
+          ? { date: new Date(body.date).toISOString() }
+          : {}),
+      });
+      card.balance = Math.round((card.balance + (isCredit ? amount : -amount)) * 100) / 100;
+      await hooks.send('card.transaction', { card_id: card.card_id, transaction_id: tx.transaction_id });
+      return ok(tx);
+    }
     if (req.method === 'POST' && url.pathname === '/__mock/webhook-url') {
       const body = parseBody(raw);
       if (typeof body?.url !== 'string') return fail(400, 'VALIDATION_ERROR', 'url required');

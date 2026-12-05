@@ -158,6 +158,8 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 2. `rate = base × tierMultiplier`. `total = Σ`. If `total` exceeds the distributor balance, apply `scale = balance / total`.
 3. Build the Merkle tree, publish the leaves CSV to IPFS and the status page, and post the root. It is claimable after 24 h. The app batches the claim into the user's next UserOp for free.
 
+As built in M7 (`services/cashback`): eligible spend = settled USD purchases minus refunds/reversals in the week, floored at 0; top-ups and other credits never count. Base rate 1.0%, tier multipliers ×1 / ×1.25 / ×1.5 / ×2 from `ZELTStaking.tierOf` at run time. The pool is the distributor's `available()` (balance minus what earlier epochs still owe), so a scaled epoch never overdraws it; amounts round down and leaves under $0.01 are dropped. Epoch = weeks since Monday 2026-01-05. The leaves CSV is kept in `cashback_runs` until IPFS and the status page exist (M9). Unclaimed amounts return to the pool via `expire` after 180 days. The `spent_reload` fallback is not built: izipay has a transaction feed.
+
 **Freeze:** one UserOp revokes the auto-reload session key, and the API calls `freezeCard`. Both must succeed. A failure on either shows a red state until it is fixed.
 
 **Funding:** `fund.routes` returns Relay quotes for USDC from Arbitrum, Base, Ethereum and HyperEVM into 99901, the canonical HyperEVM → Elysium deposit, and on-Elysium swaps HYPE/kHYPE → USDC (KyberSwap first, 0x second, minimum two-pool price agreement within 1%). No fiat on-ramp lands on 99901, so the app links out to ramps and never embeds one under the Zelto name.
@@ -189,7 +191,7 @@ Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, ba
 | M4 | Indexer + Postgres schema + API auth | Events land in the DB within 1 s on testnet |
 | M5 | `card-adapter` (izipay) against the sandbox (ported izipay mock) + `filler` + refund keeper | End-to-end reload on the sandbox, refund path proven (`bun run m5:testnet`) |
 | M6 | `AutoReloadPolicy` + `SessionKeySigner` + keeper | Session key cannot call anything but `open` to the user's own card (`bun run m6:testnet`: 15+ other uses refused at validation) |
-| M7 | Cashback engine + claim UI | Simulated week pays the right leaves, pro-rata scaling tested |
+| M7 | Cashback engine + claim calls (claim button wired in M8) | Simulated week pays the right leaves, pro-rata scaling tested (`bun run m7:testnet`: three accounts at real tiers 0/2/3, second epoch at 50% scale, proofs checked against the chain) |
 | M8 | Web app: onboarding, card, reload, auto-reload, freeze, pay-a-user, statements | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |
 | M9 | Risk service, geofence, status page, provider B stub | Chaos and admin-path tests pass |
 | M10 | Mainnet deploy (fresh deployer, fresh multisig), closed beta | 100 accounts, every fill reviewed for 7 days |

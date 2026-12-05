@@ -1,6 +1,13 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { createTRPCClient, httpLink, TRPCClientError } from '@trpc/client';
-import { accounts, authChallenges } from '@zelto/db';
+import {
+  accounts,
+  authChallenges,
+  cashbackClaims,
+  cashbackEpochs,
+  cashbackLeaves,
+  cashbackRuns,
+} from '@zelto/db';
 import { testDb } from '@zelto/db/testing';
 import { eq } from 'drizzle-orm';
 import { SignJWT } from 'jose';
@@ -257,5 +264,86 @@ describe('izipay webhook endpoint', () => {
       400,
     );
     expect((await post(createApp(auth), body, sign(body))).status).toBe(404);
+  });
+});
+
+describe('cashback', () => {
+  async function signedIn() {
+    const user = privateKeyToAccount(generatePrivateKey());
+    const { message } = await client().auth.challenge.mutate({ address: user.address });
+    return client().auth.verify.mutate({ message, signature: await user.signMessage({ message }) });
+  }
+  const ROOT = `0x${'ab'.repeat(32)}`;
+  const PROOF: `0x${string}`[] = [`0x${'01'.repeat(32)}`, `0x${'02'.repeat(32)}`];
+  const run = (epoch: bigint, status: 'built' | 'posted') => ({
+    epoch,
+    weekStart: new Date('2026-11-23T00:00:00Z'),
+    weekEnd: new Date('2026-11-30T00:00:00Z'),
+    poolAvailable: '100',
+    totalRaw: '24.3',
+    total: '12.15',
+    scalePpm: 500_000,
+    root: ROOT,
+    leavesCsv: '',
+    status,
+  });
+
+  test('epochs lists posted runs with my share, chain status and claim; proof returns my leaf only', async () => {
+    const me = await signedIn();
+    const other = await signedIn();
+    const [mine] = await db.db.select().from(accounts).where(eq(accounts.address, me.address));
+    const leaf = (epoch: bigint) => ({
+      epoch,
+      accountId: mine?.id as string,
+      address: me.address,
+      amount: '1.5',
+      spend: '200',
+      tier: 2,
+      rateBps: 150,
+      basis: 'spend' as const,
+      proof: PROOF,
+    });
+    await db.db.insert(cashbackRuns).values([run(47n, 'posted'), run(48n, 'posted'), run(49n, 'built')]);
+    await db.db.insert(cashbackLeaves).values([leaf(47n), leaf(48n), leaf(49n)]);
+    await db.db.insert(cashbackEpochs).values({
+      epoch: 47n,
+      root: ROOT,
+      total: '12.15',
+      status: 'posted',
+      postedTx: '0x01',
+      claimableAt: new Date('2026-12-01T00:00:00Z'),
+    });
+    await db.db.insert(cashbackClaims).values({
+      epoch: 47n,
+      account: me.address,
+      amount: '1.5',
+      tx: '0x02',
+      at: new Date('2026-12-02T00:00:00Z'),
+    });
+
+    const epochs = await client(me.token).cashback.epochs.query();
+    expect(epochs.map((e) => e.epoch)).toEqual(['48', '47']); // built-only 49 is not published yet
+    expect(epochs[1]).toMatchObject({
+      status: 'posted',
+      scalePpm: 500_000,
+      claimableAt: '2026-12-01T00:00:00.000Z',
+      expiresAt: '2027-05-30T00:00:00.000Z',
+      mine: { amount: '1.500000', tier: 2, rateBps: 150 },
+      claimed: { amount: '1.500000', tx: '0x02' },
+    });
+    expect(epochs[0]).toMatchObject({ status: 'submitted', claimableAt: null, claimed: null });
+
+    expect(await client(me.token).cashback.proof.query({ epoch: 48 })).toEqual({
+      epoch: '48',
+      account: me.address,
+      amount: '1500000',
+      proof: PROOF,
+    });
+    const notFound = (p: Promise<unknown>) => p.then(() => 'ok').catch(code);
+    expect(await notFound(client(me.token).cashback.proof.query({ epoch: 49 }))).toBe('NOT_FOUND');
+    expect(await notFound(client(other.token).cashback.proof.query({ epoch: '48' }))).toBe('NOT_FOUND');
+    expect((await client(other.token).cashback.epochs.query())[0]?.mine).toBeNull();
+    expect(await notFound(client().cashback.epochs.query())).toBe('UNAUTHORIZED');
+    expect(await notFound(client(me.token).cashback.proof.query({ epoch: '0x1' }))).toBe('BAD_REQUEST');
   });
 });

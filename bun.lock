@@ -9,6 +9,7 @@
         "@zelto/account": "workspace:*",
         "@zelto/api": "workspace:*",
         "@zelto/cards": "workspace:*",
+        "@zelto/cashback": "workspace:*",
         "@zelto/chain": "workspace:*",
         "@zelto/db": "workspace:*",
         "@zelto/filler": "workspace:*",
@@ -87,6 +88,19 @@
       },
       "devDependencies": {
         "@trpc/client": "11.35.1",
+      },
+    },
+    "services/cashback": {
+      "name": "@zelto/cashback",
+      "dependencies": {
+        "@zelto/cards": "workspace:*",
+        "@zelto/db": "workspace:*",
+        "drizzle-orm": "0.45.4",
+        "viem": "2.58.8",
+      },
+      "devDependencies": {
+        "@zelto/filler": "workspace:*",
+        "@zelto/izipay-mock": "workspace:*",
       },
     },
     "services/filler": {
@@ -278,6 +292,8 @@
     "@zelto/api": ["@zelto/api@workspace:services/api"],
 
     "@zelto/cards": ["@zelto/cards@workspace:packages/cards"],
+
+    "@zelto/cashback": ["@zelto/cashback@workspace:services/cashback"],
 
     "@zelto/chain": ["@zelto/chain@workspace:packages/chain"],
 

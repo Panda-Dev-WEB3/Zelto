@@ -143,11 +143,11 @@ export class MockState {
     return p;
   }
 
-  addTx(card_id: string, t: Omit<Transaction, 'transaction_id' | 'date'>): Transaction {
+  addTx(card_id: string, t: Omit<Transaction, 'transaction_id' | 'date'> & { date?: string }): Transaction {
     const tx: Transaction = {
       ...t,
       transaction_id: `tx_mock_${String(++this.seq.tx).padStart(6, '0')}`,
-      date: new Date().toISOString(),
+      date: t.date ?? new Date().toISOString(),
     };
     this.txs.get(card_id)?.unshift(tx);
     return tx;

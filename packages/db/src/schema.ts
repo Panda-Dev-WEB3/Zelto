@@ -208,6 +208,67 @@ export const providerEvents = pgTable(
   (t) => [uniqueIndex('provider_events_dedupe').on(t.provider, t.eventId)],
 );
 
+// ------------------------------------------------------------------ cashback (M7)
+
+/** Card transactions from the supplier feed (spec §5). Amounts in USD as the supplier reports them. */
+export const cardTxns = pgTable(
+  'card_txns',
+  {
+    id: text('id').primaryKey(), // supplier transaction id
+    cardId: uuid('card_id')
+      .notNull()
+      .references(() => cards.id),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+    type: text('type').notNull(),
+    isCredit: boolean('is_credit').notNull(),
+    amount: numeric('amount', { precision: 20, scale: 6 }).notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    mcc: char('mcc', { length: 4 }),
+    merchant: text('merchant'),
+    status: text('status').notNull(),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('card_txns_card_at_idx').on(t.cardId, t.at)],
+);
+
+/** One cashback run per weekly epoch: what the engine computed and posted. */
+export const cashbackRuns = pgTable('cashback_runs', {
+  epoch: bigint('epoch', { mode: 'bigint' }).primaryKey(),
+  weekStart: timestamp('week_start', { withTimezone: true }).notNull(),
+  weekEnd: timestamp('week_end', { withTimezone: true }).notNull(),
+  /** Distributor balance not owed to earlier epochs, when computed (USDC). */
+  poolAvailable: usdc('pool_available').notNull(),
+  /** Sum of leaves before and after pro-rata scaling (USDC). */
+  totalRaw: usdc('total_raw').notNull(),
+  total: usdc('total').notNull(),
+  /** Scale applied, in parts per million (1_000_000 = paid in full). */
+  scalePpm: integer('scale_ppm').notNull(),
+  root: text('root').notNull(),
+  leavesCsv: text('leaves_csv').notNull(),
+  status: text('status', { enum: ['built', 'posted'] }).notNull(),
+  postTx: text('post_tx'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Per-account cashback of an epoch, with its Merkle proof (spec §5 cashback_leaves). */
+export const cashbackLeaves = pgTable(
+  'cashback_leaves',
+  {
+    epoch: bigint('epoch', { mode: 'bigint' }).notNull(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    address: text('address').notNull(),
+    amount: usdc('amount').notNull(),
+    spend: usdc('spend').notNull(),
+    tier: smallint('tier').notNull(),
+    rateBps: integer('rate_bps').notNull(),
+    basis: text('basis', { enum: ['spend', 'spent_reload'] }).notNull(),
+    proof: jsonb('proof').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.epoch, t.accountId] })],
+);
+
 // ------------------------------------------------------------------ auto-reload (M6)
 
 /** One active auto-reload permission per account (backend spec §5). Amounts in USDC. */
