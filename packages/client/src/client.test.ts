@@ -1,11 +1,23 @@
 import { describe, expect, test } from 'bun:test';
-import { createPasskeyAccount, newSoftPasskey, toSoftWebAuthnKey } from '@zelto/account';
-import { robinhoodTestnet } from '@zelto/chain';
+import {
+  createPasskeyAccount,
+  executeSingle,
+  installAutoReloadCalls,
+  installValidatorCall,
+  kernelAdminAbi,
+  kernelPermissionAbi,
+  newSoftPasskey,
+  revokeAutoReloadCalls,
+  toSoftWebAuthnKey,
+  validatorId,
+} from '@zelto/account';
+import { INFRA, robinhoodTestnet } from '@zelto/chain';
 import {
   type Address,
   concatHex,
   createPublicClient,
   custom,
+  decodeFunctionData,
   encodeAbiParameters,
   encodeFunctionData,
   type Hex,
@@ -16,6 +28,7 @@ import {
 } from 'viem';
 import { getUserOperationHash, type UserOperation } from 'viem/account-abstraction';
 import { b64url, fromB64url } from './b64';
+import { formatNumber, isValidNumber, luhnCheckDigit } from './numbers';
 import { checkOp, ENTRYPOINT_V07, OpCheckError, type OpContext, type OpSummary } from './opcheck';
 import { p256FromSpki } from './passkey';
 import { devicePublicKey, newDeviceKey, openFromServer, sealForDevice } from './secrets';
@@ -60,7 +73,11 @@ async function opFor(calls: { to: Address; data: Hex; value?: bigint }[]): Promi
   return {
     sender: ME,
     nonce: 7n,
-    callData: await (await account).encodeCalls(calls),
+    // As buildUnsignedUserOp: a lone self-call is wrapped in `execute`.
+    callData:
+      calls.length === 1 && calls[0]?.to === ME
+        ? executeSingle(ME, 0n, calls[0].data)
+        : await (await account).encodeCalls(calls),
     callGasLimit: 1n,
     verificationGasLimit: 1n,
     preVerificationGas: 1n,
@@ -157,5 +174,152 @@ describe('card secrets and keys', () => {
     const { pubX, pubY } = p256FromSpki(spki);
     expect(pubX.slice(2)).toBe(Buffer.from(raw.slice(1, 33)).toString('hex'));
     expect(pubY.slice(2)).toBe(Buffer.from(raw.slice(33)).toString('hex'));
+  });
+});
+
+describe('M8b op kinds', () => {
+  const P = {
+    ...C,
+    numberRegistry: '0x8aE75AcE8724C0C270759aB49f47071078f91711',
+    autoReloadPolicy: '0xe45dd431b0E2d231AF02561b13a257893837d562',
+    sessionKeySigner: '0xd096e7dc9dC6547Efed9a2a8ac357698E5a45024',
+    webAuthnValidator2: '0x66c6DDc8e1ad22c9Ad771BBB4AccE8c05e110873',
+  } as const;
+  const c8: OpContext = { ...ctx, contracts: P };
+  const ok = async (calls: Parameters<typeof opFor>[0], s: OpSummary, c = c8) =>
+    expect(typeof checkOp(await opFor(calls), s, c)).toBe('string');
+  const no = (calls: Parameters<typeof opFor>[0], s: OpSummary, c = c8) => refused(calls, s, c);
+
+  const rules = {
+    floor: '50000000',
+    target: '150000000',
+    maxPerReload: '150000000',
+    dailyCap: '300000000',
+    expiry: 1_800_000_000,
+  };
+  const SESSION = '0x3333333333333333333333333333333333333333' as Address;
+  const install = (o: { policy?: Address; signer?: Address; card?: Hex; floor?: bigint; pid?: Hex } = {}) =>
+    installAutoReloadCalls(client, {
+      account: ME,
+      deployed: false,
+      permissionId: o.pid ?? '0xa1b2c3d4',
+      policy: o.policy ?? P.autoReloadPolicy,
+      signer: o.signer ?? P.sessionKeySigner,
+      sessionKey: SESSION,
+      usdc: P.usdc,
+      rules: {
+        escrow: P.reloadEscrow,
+        cardRef: o.card ?? CARD,
+        floor: o.floor ?? 50_000_000n,
+        target: 150_000_000n,
+        maxPerReload: 150_000_000n,
+        dailyCap: 300_000_000n,
+        expiry: rules.expiry,
+      },
+    }) as Promise<{ to: Address; data: Hex }[]>;
+  const ar: OpSummary = { kind: 'autoreload', permissionId: '0xa1b2c3d4', replaces: null, rules, claims: [] };
+
+  test('auto-reload: genuine install and replace pass; other policy, signer, card, rules or a hook are refused', async () => {
+    await ok(await install(), ar);
+    const old = revokeAutoReloadCalls(ME, '0x0badcafe') as { to: Address; data: Hex }[];
+    await ok([...old, ...(await install())], { ...ar, replaces: '0x0badcafe' });
+    await no([...old, ...(await install())], ar); // removal not shown
+    await no(await install(), { ...ar, replaces: '0x0badcafe' }); // shown but missing
+    await no(await install({ policy: ME }), ar);
+    await no(await install({ signer: ME }), ar);
+    await no(await install({ card: keccak256(toHex('other card')) }), ar);
+    await no(await install({ floor: 1n }), ar);
+    await no(await install({ pid: '0xdeadbeef' }), ar);
+    await no(await install(), { ...ar, rules: { ...rules, expiry: rules.expiry + 1 } });
+    const calls = await install();
+    const decoded = decodeFunctionData({ abi: kernelPermissionAbi, data: calls[0]?.data as Hex });
+    const [ids, cfg, data, hd] = decoded.args as unknown as [
+      Hex[],
+      { nonce: number; hook: Address }[],
+      Hex[],
+      Hex[],
+    ];
+    const withHook = {
+      to: ME,
+      data: encodeFunctionData({
+        abi: kernelPermissionAbi,
+        functionName: 'installValidations',
+        args: [ids, [{ nonce: cfg[0]?.nonce ?? 1, hook: ME }], data, hd],
+      }),
+    };
+    await no([withHook, ...calls.slice(1)], ar);
+    await no([...calls.slice(0, 2), call(P.usdc, 'approve', [ME, 1n])], ar); // approval to someone else
+    await no(calls, ar, { ...c8, contracts: C }); // not deployed on this network
+  });
+
+  test('pay: only to the account the chain resolved, for the amount shown', async () => {
+    const B = '0x4444444444444444444444444444444444444444' as Address;
+    const pay: OpSummary = { kind: 'pay', number: '12345674', to: B, amount: '5000000', claims: [] };
+    await ok([call(P.usdc, 'transfer', [B, 5_000_000n])], pay, { ...c8, payee: B });
+    await no([call(P.usdc, 'transfer', [B, 5_000_000n])], pay); // not resolved by the browser
+    await no([call(P.usdc, 'transfer', [B, 5_000_000n])], pay, { ...c8, payee: SESSION }); // API's payee differs
+    await no([call(P.usdc, 'transfer', [SESSION, 5_000_000n])], pay, { ...c8, payee: B });
+    await no([call(P.usdc, 'transfer', [B, 5_000_001n])], pay, { ...c8, payee: B });
+    await no([call(P.usdc, 'approve', [B, 5_000_000n])], pay, { ...c8, payee: B });
+    await no([call(P.usdc, 'transfer', [ME, 5_000_000n])], { ...pay, to: ME }, { ...c8, payee: ME });
+  });
+
+  test('number registration rides along only when shown, and only to the registry', async () => {
+    const reg = (to: Address) => ({
+      to,
+      data: encodeFunctionData({ abi: parseAbi(['function register(uint256)']), args: [7n] }),
+    });
+    const faucet: OpSummary = { kind: 'faucet', amount: '100000000', claims: [] };
+    const mint = call(P.usdc, 'mint', [ME, 100_000_000n]);
+    await ok([mint, reg(P.numberRegistry)], { ...faucet, register: true });
+    await no([mint, reg(P.numberRegistry)], faucet);
+    await no([mint, reg(ME)], { ...faucet, register: true });
+    await no([mint], { ...faucet, register: true });
+  });
+
+  test('second passkey: installs only the key just created, on the validator copy; removes only that copy', async () => {
+    const key = { pubX: pad('0x0a', { size: 32 }), pubY: pad('0x0b', { size: 32 }) };
+    const data = (x: Hex, y: Hex) =>
+      encodeAbiParameters(
+        [
+          {
+            type: 'tuple',
+            components: [
+              { name: 'x', type: 'uint256' },
+              { name: 'y', type: 'uint256' },
+            ],
+          },
+          { type: 'bytes32' },
+        ],
+        [{ x: BigInt(x), y: BigInt(y) }, keccak256('0x01')],
+      );
+    const add: OpSummary = { kind: 'passkeyAdd', ...key, claims: [] };
+    const c = { ...c8, newPasskey: key };
+    const inst = (v: Address, x: Hex, y: Hex) =>
+      installValidatorCall(ME, v, data(x, y)) as { to: Address; data: Hex };
+    await ok([inst(P.webAuthnValidator2, key.pubX, key.pubY)], add, c);
+    await no([inst(P.webAuthnValidator2, key.pubX, key.pubX)], add, c);
+    await no([inst(P.autoReloadPolicy, key.pubX, key.pubY)], add, c);
+    await no([inst(P.webAuthnValidator2, key.pubX, key.pubY)], add, c8); // no key created in this browser
+    const remove = (v: Address) => ({
+      to: ME,
+      data: encodeFunctionData({
+        abi: kernelAdminAbi,
+        functionName: 'uninstallValidation',
+        args: [validatorId(v), '0x', '0x'],
+      }),
+    });
+    await ok([remove(P.webAuthnValidator2)], { kind: 'passkeyRemove', claims: [] });
+    await no([remove(INFRA.WEBAUTHN_VALIDATOR_V003)], { kind: 'passkeyRemove', claims: [] });
+  });
+
+  test('Zelto numbers: Luhn as the registry computes it, formatting', () => {
+    const n = `1234567${luhnCheckDigit(1234567)}`;
+    expect(isValidNumber(n)).toBe(true);
+    expect(isValidNumber(formatNumber(n))).toBe(true);
+    for (let d = 0; d < 10; d++) if (`${d}` !== n[7]) expect(isValidNumber(`1234567${d}`)).toBe(false);
+    expect(isValidNumber('02345678')).toBe(false);
+    expect(isValidNumber('1234567')).toBe(false);
+    expect(formatNumber('12345678')).toBe('1234 5678');
   });
 });

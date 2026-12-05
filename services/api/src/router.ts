@@ -5,7 +5,11 @@ import { type Address, isAddress, isHex, parseUnits } from 'viem';
 import { z } from 'zod';
 import { AuthError, createChallenge, verifySignIn } from './auth';
 import { authed, t } from './trpc';
-import { cardRouter, opsRouter, passkeyAuthRouter, reloadRouter, webRouters } from './webapp';
+import { autoreloadRouter } from './web-autoreload';
+import { passkeysRouter } from './web-passkeys';
+import { payRouter } from './web-pay';
+import { statementsRouter } from './web-statements';
+import { cardRouter, numberOf, opsRouter, passkeyAuthRouter, reloadRouter, webRouters } from './webapp';
 
 export type { Context } from './trpc';
 
@@ -38,13 +42,20 @@ export const appRouter = t.router({
     get: authed.query(async ({ ctx }) => {
       const [a] = await ctx.auth.db.select().from(accounts).where(eq(accounts.address, ctx.account));
       if (!a) throw new TRPCError({ code: 'NOT_FOUND' });
-      return { address: a.address, number: a.number, tier: a.tier, frozen: a.frozen };
+      // The Zelto number lives on chain (NumberRegistry); the column is only a cache.
+      const onchain = !a.number && ctx.svc ? await numberOf(ctx.svc, ctx.account).catch(() => null) : null;
+      const number = a.number ?? (onchain ? String(onchain) : null);
+      return { address: a.address, number, tier: a.tier, frozen: a.frozen };
     }),
     ...webRouters,
   }),
   card: cardRouter,
   reload: reloadRouter,
   ops: opsRouter,
+  autoreload: autoreloadRouter,
+  pay: payRouter,
+  passkeys: passkeysRouter,
+  statements: statementsRouter,
   cashback: t.router({
     /**
      * Published weekly epochs, newest first, with this account's share. `status` is the on-chain state once the

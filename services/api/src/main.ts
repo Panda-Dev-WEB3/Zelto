@@ -13,6 +13,7 @@
  *   WEBAUTHN_ORIGINS            comma-separated exact origins (default http://localhost:4178)
  *   CARD_EMAIL_DOMAIN           cardholder relay addresses are <account id>@<domain> (default cards.zelto.test)
  *   ZELTO_TESTNET               1 enables the test-USDC faucet (default 1: only testnet is wired today)
+ *   KEEPER_SESSION_SECRET       0x-hex, >= 32 bytes, same as the keeper's: enables auto-reload settings (M8b)
  */
 import { SelfBundler } from '@zelto/account';
 import { IzipayClient } from '@zelto/cards';
@@ -27,7 +28,7 @@ import {
 import { connect } from '@zelto/db';
 import { runMigrations } from '@zelto/db/migrate';
 import { sandboxPayer } from '@zelto/filler';
-import { createPublicClient, createWalletClient, type Hex, http } from 'viem';
+import { createPublicClient, createWalletClient, type Hex, hexToBytes, http } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { createApp } from './app';
 import type { ApiServices } from './trpc';
@@ -75,7 +76,16 @@ async function webServices(): Promise<ApiServices | undefined> {
     payer: sandboxPayer(izipay),
     cardEmailDomain: env.CARD_EMAIL_DOMAIN ?? 'cards.zelto.test',
     testnet: (env.ZELTO_TESTNET ?? '1') === '1',
+    keeperSecret: keeperSecret(),
   };
+}
+
+function keeperSecret(): Uint8Array | undefined {
+  const v = env.KEEPER_SESSION_SECRET;
+  if (!v) return undefined;
+  if (!/^0x([0-9a-fA-F]{2}){32,}$/.test(v))
+    throw new Error('KEEPER_SESSION_SECRET must be 0x-hex of at least 32 bytes');
+  return hexToBytes(v as Hex);
 }
 
 await runMigrations();

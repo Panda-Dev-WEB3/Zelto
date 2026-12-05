@@ -1,10 +1,11 @@
 import React,{useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {devicePublicKey,fromB64url,loadDeviceKey,OpCheckError,openFromServer,signWithPasskey} from '@zelto/client';
+import {createPasskey,devicePublicKey,fromB64url,isValidNumber,loadDeviceKey,normalizeNumber,OpCheckError,openFromServer,resolveNumber,signWithPasskey} from '@zelto/client';
 import {mutate,query,session} from './api';
+import {CONFIG} from './config';
 import {I} from './components';
 import {DialogBody} from './dialog';
-import {amount,csv,money,rowsFor,viewState} from './model';
+import {amount,csv,fileBlob,money,rowsFor,rulesInput,viewState} from './model';
 import {Onboarding} from './onboarding';
 import {keepAlive,signOut as endSession} from './session';
 import {confirmOp} from './sign';
@@ -25,9 +26,21 @@ function Nav({active,onChange}){
 
 const message=e=>e instanceof OpCheckError?`Stopped before signing: ${e.message}. Nothing was sent.`:e?.name==='NotAllowedError'?'The passkey prompt was closed. Nothing was sent.':e?.message||'That did not work. Nothing was sent.';
 
+// Optional parts (M8b) never block the dashboard: if one fails it shows as unavailable.
+const optional=p=>p.catch(()=>null);
 async function load(){
- const [account,balance,card,history,epochs]=await Promise.all([query('account.get'),query('account.balance'),query('card.get'),query('account.history'),query('cashback.epochs')]);
- return viewState({account,balance,card,history,epochs});
+ const [account,balance,card,history,epochs,autoreload,passkeys,months]=await Promise.all([query('account.get'),query('account.balance'),query('card.get'),query('account.history'),query('cashback.epochs'),optional(query('autoreload.get')),optional(query('passkeys.list')),optional(query('statements.list'))]);
+ return viewState({account,balance,card,history,epochs,autoreload,passkeys,months:months??[]});
+}
+
+/** The account a Zelto number belongs to, read from the chain by this browser (the API's answer is not trusted). */
+async function payeeOf(number){
+ const n=normalizeNumber(String(number??''));
+ if(!isValidNumber(n))throw Error('That is not a valid Zelto number: check the eight digits.');
+ if(!CONFIG.contracts.numberRegistry||!CONFIG.rpcUrl)throw Error('Payments are not available on this network yet.');
+ const account=await resolveNumber(CONFIG.rpcUrl,CONFIG.contracts.numberRegistry,n);
+ if(!account)throw Error('No Zelto account has this number.');
+ return {number:n,account};
 }
 
 function Dashboard({onSignedOut}){
@@ -52,7 +65,7 @@ function Dashboard({onSignedOut}){
  const open=m=>{setError('');setQuote(null);setModal(m);};
  const changeTab=name=>{window.scrollTo({top:0,behavior:'instant'});setTab(name);setError('');history.replaceState(null,'','/dashboard'+(name==='Dashboard'?'':'?tab='+encodeURIComponent(name)));};
  const ctx=()=>({account:s.address,cardRef:s.cardInfo?.cardRef});
- const withClaims=b=>b.summary.claims?.length?' Your weekly cashback was claimed with it.':'';
+ const withClaims=b=>(b.summary.claims?.length?' Your weekly cashback was claimed with it.':'')+(b.summary.register?' Your Zelto number was created with it.':'');
 
  const act=async(kind,arg)=>{
   if(busy)return;setBusy(true);setError('');
@@ -64,6 +77,12 @@ function Dashboard({onSignedOut}){
    else if(kind==='freeze'){const r=await mutate('card.freeze');if(r.op)await confirmOp(r.op,ctx());setModal(null);setNotice('Reloads frozen. Auto-reload is off.');}
    else if(kind==='unfreeze'){await mutate('card.unfreeze');setModal(null);setNotice('Reloads allowed again. Auto-reload stays off.');}
    else if(kind==='refund'){const b=await mutate('reload.refundBuild',{orderId:arg.id});await confirmOp(b,ctx());setNotice('Amount and fee returned to your account.');}
+   else if(kind==='payLookup'){const usd=amount(arg.amount);const p=await payeeOf(arg.number);if(p.account.toLowerCase()===s.address.toLowerCase())throw Error('This is your own Zelto number.');const api=await query('pay.lookup',{number:p.number});if(api.account.toLowerCase()!==p.account.toLowerCase())throw Error('Stopped: the Zelto service and the chain disagree about this number. Nothing was sent.');setQuote({kind:'pay',...p,usd});return;}
+   else if(kind==='pay'){const p=await payeeOf(arg.number);const b=await mutate('pay.build',{number:p.number,amount:arg.usd});await confirmOp(b,{...ctx(),payee:p.account});setModal(null);setQuote(null);setNotice(`Sent ${arg.usd} USDC.`+withClaims(b));}
+   else if(kind==='autoreload'){const r=rulesInput(arg,s.autoreload.limits);const b=await mutate('autoreload.build',r);await confirmOp(b,ctx());setModal(null);setNotice((b.summary.replaces?'New auto-reload rules saved.':'Auto-reload is on.')+withClaims(b));}
+   else if(kind==='autoreloadOff'){const b=await mutate('autoreload.revokeBuild');await confirmOp(b,ctx());setModal(null);setNotice('Auto-reload is off.'+withClaims(b));}
+   else if(kind==='passkeyAdd'){const pk=await createPasskey({rpId:location.hostname,rpName:'Zelto',userName:'Zelto account'});const b=await mutate('passkeys.addBuild',pk);await confirmOp(b,{...ctx(),newPasskey:{pubX:pk.pubX,pubY:pk.pubY}});setModal(null);setNotice('Passkey added. You can sign in with either passkey.'+withClaims(b));}
+   else if(kind==='passkeyRemove'){const current=s.passkeys.passkeys.find(k=>k.slot==='second')?.current;const b=await mutate('passkeys.removeBuild');await confirmOp(b,ctx());setModal(null);if(current){endSession();onSignedOut();return;}setNotice('Second passkey removed.'+withClaims(b));}
    await refresh();
   }catch(e){if(kind==='refund')setNotice(message(e));else setError(message(e));}finally{setBusy(false);}
  };
@@ -75,6 +94,7 @@ function Dashboard({onSignedOut}){
   try{const device=await loadDeviceKey();const b=await mutate('card.secretsBegin');const assertion=await signWithPasskey({rpId:b.rpId,challenge:fromB64url(b.challenge),credentialIds:[b.credentialId]});const sealed=await mutate('card.secrets',{assertion,devicePub:await devicePublicKey(device)});setSecrets(JSON.parse(await openFromServer(device,sealed)));}
   catch(e){setNotice(message(e));}finally{setRevealing(false);}
  };
+ const statement=async(m,format)=>{if(busy)return;setBusy(true);try{const f=await mutate('statements.get',{month:m,format});const url=URL.createObjectURL(fileBlob(f));const a=document.createElement('a');a.href=url;a.download=f.filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Statement downloaded');}catch(e){setNotice(message(e));}finally{setBusy(false);}};
  const download=()=>{const rows=rowsFor(s.activity,query_,type,month),url=URL.createObjectURL(new Blob([csv(rows)],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=`Zelto-Statement-${month||'all-activity'}.csv`;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);setNotice('Statement downloaded');};
  const copy=async text=>{try{await navigator.clipboard.writeText(text);setNotice('Copied to clipboard');}catch{setNotice('Select and copy: '+text);}};
  const signOut=()=>{endSession();onSignedOut();};
@@ -85,7 +105,7 @@ function Dashboard({onSignedOut}){
   <header className="w2__top"><a className="w2__brand" href="/" aria-label="Zelto home"><i><img src="/assets/zelto-logo.webp" alt=""/></i>zelto</a><Nav active={tab} onChange={changeTab}/><div className="w2__topRight"><button className="w2__ico" aria-label="Notifications" onClick={()=>open('notifications')}>{I.bell}{notices.length>0&&<b>{notices.length}</b>}</button><button className="w2__ico" aria-label="Account settings" onClick={()=>changeTab('Controls')}>{I.gear}</button><button className="w2__me" aria-label="Your account" onClick={()=>open('profile')}>Z</button></div></header>
   <div className="w2__lead"><div className="welcome"><span className="eyebrow">YOUR MONEY, IN MOTION</span><h1>{tab==='Dashboard'?'A little more in control.':tab==='Controls'?'Your account. Your rules.':tab+'. Made simple.'}</h1><form className="w2__search" onSubmit={e=>{e.preventDefault();changeTab('Activity');}}><input aria-label="Search account activity" placeholder="Find an activity…" value={query_} onChange={e=>setQuery(e.target.value)}/><button aria-label="Search activity">{I.arrow}</button></form></div><Kpis s={s}/></div>
   {loadError&&<p className="form-error" role="alert">{loadError}</p>}
-  <Views {...{s,tab,open,changeTab,download,copy,secrets,toggleReveal,revealing,issueCard,issuing,refund,query:query_,setQuery,type,setType,month,setMonth,selectedBar,setSelectedBar}}/>
+  <Views {...{s,tab,open,changeTab,download,copy,secrets,toggleReveal,revealing,issueCard,issuing,refund,query:query_,setQuery,type,setType,month,setMonth,selectedBar,setSelectedBar,statement,busy}}/>
   <footer className="dashboard-footer"><span>Zelto Neobank · Your USDC. Your rules.</span><nav aria-label="Website"><a href="/">Home</a><a href="/account">Your Account</a><a href="/technology">Technology</a></nav></footer>
  </div><div className="toast" role="status" aria-live="polite" data-show={!!notice}>{notice}</div>
  <dialog className="account-dialog" ref={dialog} onCancel={()=>setModal(null)} onClick={e=>{if(e.target===dialog.current){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)setModal(null);}}} aria-labelledby="dialog-heading"><button className="dialog-close w2__ico" aria-label="Close dialog" onClick={()=>setModal(null)}>{I.close}</button>{modal&&<DialogBody {...{modal,s,quote,setQuote,busy,error,act,copy,signOut,notices}}/>}</dialog></main>;

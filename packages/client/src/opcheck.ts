@@ -17,27 +17,60 @@ import {
   parseAbi,
   size,
   slice,
+  toFunctionSelector,
+  zeroAddress,
 } from 'viem';
 import { getUserOperationHash, type UserOperation } from 'viem/account-abstraction';
 
 export const ENTRYPOINT_V07: Address = '0x0000000071727De22E5E9d8BAf0edAc6f37da032';
 
 export type ClaimLine = { epoch: string; amount: string };
-export type OpSummary =
-  | { kind: 'reload'; amount: string; cost: string; fee: string; total: string; claims: ClaimLine[] }
-  | { kind: 'refund'; orderId: string; claims: ClaimLine[] }
-  | { kind: 'claim'; claims: ClaimLine[] }
-  | { kind: 'revoke'; permissionId: Hex; claims: ClaimLine[] }
-  | { kind: 'faucet'; amount: string; claims: ClaimLine[] };
+/** Auto-reload rules in USDC base units (decimal strings) and the expiry in unix seconds. */
+export type RulesLine = {
+  floor: string;
+  target: string;
+  maxPerReload: string;
+  dailyCap: string;
+  expiry: number;
+};
+type Common = {
+  claims: ClaimLine[];
+  /** The op also registers the account's Zelto number. */
+  register?: boolean;
+};
+export type OpSummary = Common &
+  (
+    | { kind: 'reload'; amount: string; cost: string; fee: string; total: string }
+    | { kind: 'refund'; orderId: string }
+    | { kind: 'claim' }
+    | { kind: 'revoke'; permissionId: Hex }
+    | { kind: 'faucet'; amount: string }
+    | { kind: 'autoreload'; permissionId: Hex; replaces: Hex | null; rules: RulesLine }
+    | { kind: 'pay'; number: string; to: Address; amount: string }
+    | { kind: 'passkeyAdd'; pubX: Hex; pubY: Hex }
+    | { kind: 'passkeyRemove' }
+  );
 
 export type OpContext = {
   chainId: number;
   account: Address;
-  contracts: { usdc: Address; reloadEscrow: Address; cashbackDistributor: Address };
-  /** The account's card reference (from card.get), required for reloads. */
+  contracts: {
+    usdc: Address;
+    reloadEscrow: Address;
+    cashbackDistributor: Address;
+    numberRegistry?: Address;
+    autoReloadPolicy?: Address;
+    sessionKeySigner?: Address;
+    webAuthnValidator2?: Address;
+  };
+  /** The account's card reference (from card.get), required for reloads and auto-reload. */
   cardRef?: Hex;
   /** The faucet (MockUSDC mint) is allowed on testnets only. */
   testnet: boolean;
+  /** For payments: the account the number resolves to, read from the chain by the browser (not the API). */
+  payee?: Address;
+  /** For adding a passkey: the public key the browser just created. */
+  newPasskey?: { pubX: Hex; pubY: Hex };
 };
 
 export class OpCheckError extends Error {}
@@ -45,11 +78,41 @@ export class OpCheckError extends Error {}
 const kernelAbi = parseAbi([
   'function execute(bytes32 mode, bytes executionCalldata)',
   'function uninstallValidation(bytes21 vId, bytes deinitData, bytes hookDeinitData)',
+  'function installValidations(bytes21[] vIds, (uint32 nonce, address hook)[] configs, bytes[] validationData, bytes[] hookData)',
+  'function grantAccess(bytes21 vId, bytes4 selector, bool allow)',
+  'function installModule(uint256 moduleType, address module, bytes initData)',
 ]);
 const usdcAbi = parseAbi([
   'function approve(address spender, uint256 amount) returns (bool)',
   'function mint(address to, uint256 amount)',
+  'function transfer(address to, uint256 amount) returns (bool)',
 ]);
+const registryAbi = parseAbi(['function register(uint256 salt) returns (uint32)']);
+const EXECUTE_SELECTOR = toFunctionSelector('execute(bytes32,bytes)');
+/** Permission flags: the policy checks every op; the signer can never produce ERC-1271 signatures. */
+const POLICY_FLAGS: Hex = '0x0000';
+const SIGNER_FLAGS: Hex = '0x0002';
+const permissionVId = (permissionId: Hex) => `0x02${permissionId.slice(2).toLowerCase()}${'00'.repeat(16)}`;
+const policyInitParams = [
+  { type: 'address' },
+  { type: 'bytes32' },
+  { type: 'uint128' },
+  { type: 'uint128' },
+  { type: 'uint128' },
+  { type: 'uint128' },
+  { type: 'uint48' },
+] as const;
+const passkeyDataParams = [
+  {
+    type: 'tuple',
+    components: [
+      { name: 'x', type: 'uint256' },
+      { name: 'y', type: 'uint256' },
+    ],
+  },
+  { type: 'bytes32' },
+] as const;
+const vIdOf = (h: Hex) => h.toLowerCase();
 const escrowAbi = parseAbi([
   'function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) returns (uint256)',
   'function refund(uint256 id)',
@@ -141,8 +204,126 @@ export function checkOp(op: UserOperation<'0.7'>, summary: OpSummary, ctx: OpCon
       const r = decodeFunctionData({ abi: kernelAbi, data: to(next(), ctx.account).data });
       if (r.functionName !== 'uninstallValidation') fail('expected the auto-reload permission to be removed');
       const vId = (r.args as unknown as [Hex])[0].toLowerCase();
-      if (vId !== `0x02${summary.permissionId.slice(2).toLowerCase()}${'00'.repeat(16)}`)
+      if (vId !== permissionVId(summary.permissionId))
         fail('the permission removed is not the auto-reload permission');
+      break;
+    }
+    case 'autoreload': {
+      const { autoReloadPolicy, sessionKeySigner } = ctx.contracts;
+      if (!autoReloadPolicy || !sessionKeySigner) fail('auto-reload is not deployed on this network');
+      if (!ctx.cardRef) fail('no card reference to check against');
+      if (!/^0x[0-9a-fA-F]{8}$/.test(summary.permissionId)) fail('malformed permission id');
+      const vId = permissionVId(summary.permissionId);
+      if (summary.replaces) {
+        const u = decodeFunctionData({ abi: kernelAbi, data: to(next(), ctx.account).data });
+        if (u.functionName !== 'uninstallValidation')
+          fail('expected the old auto-reload permission to be removed');
+        if (vIdOf((u.args as unknown as [Hex])[0]) !== permissionVId(summary.replaces))
+          fail('the permission removed is not the old auto-reload permission');
+      }
+      const inst = decodeFunctionData({ abi: kernelAbi, data: to(next(), ctx.account).data });
+      if (inst.functionName !== 'installValidations') fail('expected the auto-reload permission install');
+      const [vIds, configs, data, hookData] = inst.args as unknown as [
+        readonly Hex[],
+        readonly { nonce: number; hook: Address }[],
+        readonly Hex[],
+        readonly Hex[],
+      ];
+      if (vIds.length !== 1 || configs.length !== 1 || data.length !== 1 || hookData.length !== 1)
+        fail('expected exactly one permission');
+      if (vIdOf(vIds[0] as Hex) !== vId) fail('unexpected permission id');
+      if (!isAddressEqual(configs[0]?.hook as Address, zeroAddress)) fail('the permission has a hook');
+      if (hookData[0] !== '0x') fail('the permission has hook data');
+      const [parts] = decodeAbiParameters([{ type: 'bytes[]' }], data[0] as Hex);
+      if (parts.length !== 2) fail('expected one policy and one signer');
+      const [policy, signer] = parts as readonly [Hex, Hex];
+      if (
+        size(policy) < 22 ||
+        slice(policy, 0, 2) !== POLICY_FLAGS ||
+        !isAddressEqual(slice(policy, 2, 22), autoReloadPolicy as Address)
+      )
+        fail('the policy is not the Zelto auto-reload policy');
+      const [escrow, cardRef, floor, target, maxPer, cap, expiry] = decodeAbiParameters(
+        policyInitParams,
+        slice(policy, 22),
+      );
+      const r = summary.rules;
+      if (!isAddressEqual(escrow, reloadEscrow)) fail('auto-reload is not to the reload escrow');
+      if (cardRef.toLowerCase() !== ctx.cardRef?.toLowerCase()) fail('auto-reload is not for your card');
+      if (
+        floor !== BigInt(r.floor) ||
+        target !== BigInt(r.target) ||
+        maxPer !== BigInt(r.maxPerReload) ||
+        cap !== BigInt(r.dailyCap) ||
+        expiry !== r.expiry
+      )
+        fail('the auto-reload rules differ from the ones shown');
+      if (
+        size(signer) !== 42 ||
+        slice(signer, 0, 2) !== SIGNER_FLAGS ||
+        !isAddressEqual(slice(signer, 2, 22), sessionKeySigner as Address)
+      )
+        fail('the signer is not the Zelto session key signer');
+      const g = decodeFunctionData({ abi: kernelAbi, data: to(next(), ctx.account).data });
+      if (g.functionName !== 'grantAccess') fail('expected access for the permission');
+      const [gId, sel, allow] = g.args as unknown as [Hex, Hex, boolean];
+      if (vIdOf(gId) !== vId || sel.toLowerCase() !== EXECUTE_SELECTOR || !allow)
+        fail('unexpected access for the permission');
+      const a = decodeFunctionData({ abi: usdcAbi, data: to(next(), usdc).data });
+      if (a.functionName !== 'approve' || !isAddressEqual((a.args as [Address, bigint])[0], reloadEscrow))
+        fail('the USDC approval is not to the reload escrow');
+      break;
+    }
+    case 'pay': {
+      if (!ctx.payee) fail('the number was not resolved on chain');
+      const payee = ctx.payee as Address;
+      if (!isAddressEqual(summary.to, payee)) fail('the number belongs to another account');
+      if (isAddressEqual(payee, ctx.account)) fail('you cannot pay yourself');
+      const tr = decodeFunctionData({ abi: usdcAbi, data: to(next(), usdc).data });
+      if (tr.functionName !== 'transfer') fail('expected a USDC transfer');
+      const [dest, amount] = tr.args as [Address, bigint];
+      if (!isAddressEqual(dest, payee)) fail('the payment goes to another account');
+      if (amount <= 0n || amount !== BigInt(summary.amount))
+        fail('the payment amount differs from the one shown');
+      break;
+    }
+    case 'passkeyAdd': {
+      const v2 = ctx.contracts.webAuthnValidator2;
+      if (!v2) fail('a second passkey is not available on this network');
+      if (!ctx.newPasskey) fail('no new passkey to check against');
+      const m = decodeFunctionData({ abi: kernelAbi, data: to(next(), ctx.account).data });
+      if (m.functionName !== 'installModule') fail('expected a passkey install');
+      const [type, module, init] = m.args as unknown as [bigint, Address, Hex];
+      if (type !== 1n || !isAddressEqual(module, v2 as Address))
+        fail('the passkey is not installed on the Zelto validator');
+      if (size(init) < 20 || !isAddressEqual(slice(init, 0, 20), zeroAddress))
+        fail('the passkey install has a hook');
+      const [vData, hData, selData] = decodeAbiParameters(
+        [{ type: 'bytes' }, { type: 'bytes' }, { type: 'bytes' }],
+        slice(init, 20),
+      );
+      if (hData !== '0x' || selData.toLowerCase() !== EXECUTE_SELECTOR)
+        fail('unexpected passkey install options');
+      const [key] = decodeAbiParameters(passkeyDataParams, vData);
+      const want = ctx.newPasskey as { pubX: Hex; pubY: Hex };
+      if (
+        key.x !== BigInt(want.pubX) ||
+        key.y !== BigInt(want.pubY) ||
+        key.x !== BigInt(summary.pubX) ||
+        key.y !== BigInt(summary.pubY)
+      )
+        fail('the passkey installed is not the one you just created');
+      break;
+    }
+    case 'passkeyRemove': {
+      const v2 = ctx.contracts.webAuthnValidator2;
+      if (!v2) fail('a second passkey is not available on this network');
+      const u = decodeFunctionData({ abi: kernelAbi, data: to(next(), ctx.account).data });
+      if (
+        u.functionName !== 'uninstallValidation' ||
+        vIdOf((u.args as unknown as [Hex])[0]) !== `0x01${(v2 as Address).slice(2).toLowerCase()}`
+      )
+        fail('expected the second passkey to be removed');
       break;
     }
     case 'faucet': {
@@ -159,6 +340,12 @@ export function checkOp(op: UserOperation<'0.7'>, summary: OpSummary, ctx: OpCon
     }
     case 'claim':
       break;
+  }
+  if (summary.register) {
+    const registry = ctx.contracts.numberRegistry;
+    if (!registry) fail('Zelto numbers are not deployed on this network');
+    const r = decodeFunctionData({ abi: registryAbi, data: to(next(), registry as Address).data });
+    if (r.functionName !== 'register') fail('expected your Zelto number registration');
   }
   for (const line of summary.claims) {
     const c = decodeFunctionData({ abi: distributorAbi, data: to(next(), cashbackDistributor).data });

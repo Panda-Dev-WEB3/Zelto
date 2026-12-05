@@ -1,7 +1,8 @@
 /**
  * Web-app procedures (M8a): passkey registration and sign-in, card, reload, refund, cashback claim, freeze, and the
  * build -> (browser checks + passkey signs) -> submit path for UserOperations. Everything is bound to the session
- * account; the UI never names an account, a card or a destination.
+ * account; the UI never names an account, a card or a destination. M8b adds the shared pieces for auto-reload,
+ * payments, the second passkey and Zelto numbers (their routers live in web-*.ts).
  */
 import { TRPCError } from '@trpc/server';
 import {
@@ -25,6 +26,7 @@ import { b64url, fromB64url, sealForDevice } from '@zelto/client';
 import {
   accounts,
   autoreloadPolicies,
+  autoreloadRuns,
   cards,
   cardTopups,
   cardTxns,
@@ -35,15 +37,17 @@ import {
   type Db,
   passkeyChallenges,
   passkeys,
+  payments,
   pendingOps,
   reloadOrders,
 } from '@zelto/db';
 import { issueCardFor } from '@zelto/filler';
-import { and, desc, eq, gt, inArray, isNull, lte } from 'drizzle-orm';
+import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from 'drizzle-orm';
 import {
   type Address,
   encodeFunctionData,
   erc20Abi,
+  formatUnits,
   getAddress,
   type Hex,
   isHex,
@@ -75,32 +79,36 @@ const webAuthnValidatorAbi = parseAbi([
   'function webAuthnValidatorStorage(address account) view returns (uint256 pubKeyX, uint256 pubKeyY)',
 ]);
 const WEBAUTHN_VALIDATOR: Address = INFRA.WEBAUTHN_VALIDATOR_V003;
+const registryAbi = parseAbi([
+  'function numberOf(address account) view returns (uint32)',
+  'function register(uint256 salt) returns (uint32)',
+]);
 
 // ------------------------------------------------------------------ inputs
 
 const hex = z.string().refine((v) => isHex(v), 'not hex');
-const b64 = z.string().regex(/^[A-Za-z0-9_-]{16,512}$/, 'not base64url');
-const assertion = z.object({
+export const b64 = z.string().regex(/^[A-Za-z0-9_-]{16,512}$/, 'not base64url');
+export const assertion = z.object({
   credentialId: b64,
   authenticatorData: hex,
   clientDataJSON: z.string().max(4_096),
   signature: hex,
 });
 /** Dollars with at most 2 decimals (the card is in cents). */
-const usd = z.string().regex(/^\d{1,7}(\.\d{1,2})?$/, 'enter an amount with up to two decimals');
-const coord = z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'not a 32-byte coordinate');
+export const usd = z.string().regex(/^\d{1,7}(\.\d{1,2})?$/, 'enter an amount with up to two decimals');
+export const coord = z.string().regex(/^0x[0-9a-fA-F]{64}$/, 'not a 32-byte coordinate');
 
 // ------------------------------------------------------------------ helpers
 
-const bad = (message: string): never => {
+export const bad = (message: string): never => {
   throw new TRPCError({ code: 'BAD_REQUEST', message });
 };
-const now = (ctx: { auth: { now?: () => Date } }) => ctx.auth.now?.() ?? new Date();
+export const now = (ctx: { auth: { now?: () => Date } }) => ctx.auth.now?.() ?? new Date();
 /** Latest block time: what the contracts judge windows and deadlines by. */
-const chainTime = async (svc: ApiServices) =>
+export const chainTime = async (svc: ApiServices) =>
   new Date(Number((await svc.publicClient.getBlock()).timestamp) * 1000);
 
-async function accountOf(db: Db, address: Address) {
+export async function accountOf(db: Db, address: Address) {
   const [a] = await db
     .select()
     .from(accounts)
@@ -109,22 +117,68 @@ async function accountOf(db: Db, address: Address) {
   return a;
 }
 
-async function passkeyOf(db: Db, accountId: string): Promise<StoredPasskey> {
-  const [p] = await db
+export type SlotKey = StoredPasskey & { slot: 'primary' | 'second' };
+
+/**
+ * The passkey ops are built for: the one the session signed in with (if it is an installed passkey of this
+ * account), otherwise the newest primary passkey.
+ */
+export async function passkeyOf(db: Db, accountId: string, preferred?: string | null): Promise<SlotKey> {
+  const rows = await db
     .select()
     .from(passkeys)
-    .where(eq(passkeys.accountId, accountId))
-    .orderBy(desc(passkeys.createdAt))
-    .limit(1);
+    .where(and(eq(passkeys.accountId, accountId), eq(passkeys.pending, false)))
+    .orderBy(desc(passkeys.createdAt));
+  const p = rows.find((r) => r.credentialId === preferred) ?? rows.find((r) => r.slot === 'primary');
   if (!p)
     throw new TRPCError({
       code: 'PRECONDITION_FAILED',
       message: 'this account has no passkey registered here',
     });
-  return { credentialId: p.credentialId, pubX: p.pubX as Hex, pubY: p.pubY as Hex, rpId: p.rpId };
+  return {
+    credentialId: p.credentialId,
+    pubX: p.pubX as Hex,
+    pubY: p.pubY as Hex,
+    rpId: p.rpId,
+    slot: p.slot,
+  };
 }
 
-async function cardOf(db: Db, accountId: string) {
+/** The validator holding a passkey slot's key on chain. */
+export function validatorFor(svc: ApiServices, slot: 'primary' | 'second'): Address {
+  if (slot === 'primary') return WEBAUTHN_VALIDATOR;
+  const v = svc.deployment.webAuthnValidator2;
+  if (!v)
+    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'second passkeys are not deployed here' });
+  return v;
+}
+
+/** The passkey key installed on chain for `account` in `validator` ([0n, 0n] if none). */
+export async function onchainKey(svc: ApiServices, validator: Address, account: Address) {
+  return svc.publicClient
+    .readContract({
+      address: validator,
+      abi: webAuthnValidatorAbi,
+      functionName: 'webAuthnValidatorStorage',
+      args: [account],
+    })
+    .catch(() => [0n, 0n] as const);
+}
+
+/** The account's Zelto number on chain (null if it has none yet or numbers are not deployed). */
+export async function numberOf(svc: ApiServices, account: Address): Promise<number | null> {
+  const registry = svc.deployment.numberRegistry;
+  if (!registry) return null;
+  const n = await svc.publicClient.readContract({
+    address: registry,
+    abi: registryAbi,
+    functionName: 'numberOf',
+    args: [account],
+  });
+  return n === 0 ? null : n;
+}
+
+export async function cardOf(db: Db, accountId: string) {
   const [c] = await db.select().from(cards).where(eq(cards.accountId, accountId));
   return c;
 }
@@ -224,42 +278,101 @@ async function claimable(
   };
 }
 
-type Kind = 'reload' | 'refund' | 'claim' | 'revoke' | 'faucet';
+export type Kind =
+  | 'reload'
+  | 'refund'
+  | 'claim'
+  | 'revoke'
+  | 'faucet'
+  | 'autoreload'
+  | 'pay'
+  | 'passkeyAdd'
+  | 'passkeyRemove';
 
-/** Builds an unsigned op for `calls` (+ any claimable cashback), stores it, returns it for the browser to check. */
-async function buildOp(
-  ctx: { auth: { db: Db; now?: () => Date }; svc: ApiServices; account: Address },
-  kind: Kind,
-  calls: Call[],
-  summary: Record<string, unknown>,
-) {
+export type OpCtx = {
+  auth: { db: Db; now?: () => Date };
+  svc: ApiServices;
+  account: Address;
+  passkey?: string | null;
+};
+
+/**
+ * Builds an unsigned op for `calls` (+ the Zelto number registration while the account has none, + any claimable
+ * cashback), for the session's passkey, stores it, returns it for the browser to check.
+ */
+export async function buildOp(ctx: OpCtx, kind: Kind, calls: Call[], summary: Record<string, unknown>) {
   const db = ctx.auth.db;
   const acct = await accountOf(db, ctx.account);
-  const key = await passkeyOf(db, acct.id);
+  const key = await passkeyOf(db, acct.id, ctx.passkey);
   // The distributor accepts a claim once block.timestamp >= claimableAt: select by chain time, not this server's clock.
   const claims = await claimable(db, ctx.svc, ctx.account, acct.id, await chainTime(ctx.svc));
-  const all = [...calls, ...claims.calls];
+  const registry = ctx.svc.deployment.numberRegistry;
+  const register = !!registry && calls.length > 0 && (await numberOf(ctx.svc, ctx.account)) === null;
+  const registerCalls: Call[] = register
+    ? [
+        {
+          to: registry,
+          data: encodeFunctionData({
+            abi: registryAbi,
+            functionName: 'register',
+            args: [BigInt(keccak256(toHex(crypto.getRandomValues(new Uint8Array(32)))))],
+          }),
+        },
+      ]
+    : [];
+  const all = [...calls, ...registerCalls, ...claims.calls];
   if (!all.length) bad('nothing to do');
   const { op, userOpHash } = await buildUnsignedUserOp(ctx.svc.publicClient, key, ctx.account, all, {
     callGasLimit: 250_000n + 150_000n * BigInt(all.length),
+    ...(key.slot === 'second' ? { validator: validatorFor(ctx.svc, 'second') } : {}),
   });
-  const full = { kind, ...summary, claims: claims.lines };
-  const [row] = await db
-    .insert(pendingOps)
-    .values({
-      accountId: acct.id,
-      kind,
-      userOpHash,
-      op: userOpToJson(op),
-      summary: full,
-      status: 'built',
-      expiresAt: new Date(now(ctx).getTime() + OP_TTL_MS),
-    })
-    .returning({ id: pendingOps.id });
-  return { id: row?.id as string, op: userOpToJson(op), summary: full, credentialId: key.credentialId };
+  const full = {
+    kind,
+    ...summary,
+    ...(register ? { register: true } : {}),
+    claims: claims.lines,
+    passkey: key.credentialId,
+  };
+  const id = await savePending(db, {
+    accountId: acct.id,
+    kind,
+    userOpHash,
+    op: userOpToJson(op),
+    summary: full,
+    expiresAt: new Date(now(ctx).getTime() + OP_TTL_MS),
+  });
+  return { id, op: userOpToJson(op), summary: full, credentialId: key.credentialId };
 }
 
-async function usdcBalance(svc: ApiServices, account: Address) {
+/**
+ * Stores a built (unsigned) op. The same op built again after the browser walked away from it (same nonce and
+ * fees, so the same hash) refreshes that row; one that was already submitted is never touched.
+ */
+export async function savePending(
+  db: Db,
+  v: Pick<
+    typeof pendingOps.$inferInsert,
+    'accountId' | 'kind' | 'userOpHash' | 'op' | 'summary' | 'expiresAt'
+  >,
+) {
+  const [row] = await db
+    .insert(pendingOps)
+    .values({ ...v, status: 'built' })
+    .onConflictDoUpdate({
+      target: pendingOps.userOpHash,
+      set: { kind: v.kind, summary: v.summary, expiresAt: v.expiresAt },
+      setWhere: and(eq(pendingOps.status, 'built'), eq(pendingOps.accountId, v.accountId)),
+    })
+    .returning({ id: pendingOps.id });
+  if (!row)
+    throw new TRPCError({
+      code: 'CONFLICT',
+      message: 'This operation was already sent. Refresh and try again.',
+    });
+  return row.id;
+}
+
+export async function usdcBalance(svc: ApiServices, account: Address) {
   return svc.publicClient.readContract({
     address: svc.deployment.usdc,
     abi: erc20Abi,
@@ -288,6 +401,137 @@ const str = (q: { amount: bigint; cost: bigint; fee: bigint; total: bigint }) =>
 
 // ------------------------------------------------------------------ routers
 
+/**
+ * Activity, newest first: reloads (open / filled / refunded), cashback claims, payments sent and received, card
+ * transactions. `range` limits it to [from, to) (statements); otherwise the latest 100 of each kind.
+ */
+export async function activityOf(db: Db, account: Address, range?: { from: Date; to: Date }) {
+  const limit = range ? 10_000 : 100;
+  const acct = await accountOf(db, account);
+  const card = await cardOf(db, acct.id);
+  const orders = await db
+    .select()
+    .from(reloadOrders)
+    .where(
+      and(
+        eq(reloadOrders.accountId, acct.id),
+        ...(range ? [gte(reloadOrders.createdAt, range.from), lt(reloadOrders.createdAt, range.to)] : []),
+      ),
+    )
+    .orderBy(desc(reloadOrders.createdAt))
+    .limit(limit);
+  // Reloads the keeper opened with the auto-reload permission: matched by the transaction it recorded.
+  const openedTxs = orders.map((o) => o.openedTx).filter((t): t is string => !!t);
+  const autoTxs = new Set(
+    openedTxs.length
+      ? (
+          await db
+            .select({ tx: autoreloadRuns.txHash })
+            .from(autoreloadRuns)
+            .where(
+              and(
+                eq(autoreloadRuns.accountId, acct.id),
+                eq(autoreloadRuns.decision, 'opened'),
+                inArray(autoreloadRuns.txHash, openedTxs),
+              ),
+            )
+        ).map((r) => r.tx?.toLowerCase())
+      : [],
+  );
+  const claims = await db
+    .select()
+    .from(cashbackClaims)
+    .where(
+      and(
+        eq(cashbackClaims.account, account),
+        ...(range ? [gte(cashbackClaims.at, range.from), lt(cashbackClaims.at, range.to)] : []),
+      ),
+    )
+    .orderBy(desc(cashbackClaims.at))
+    .limit(limit);
+  const pays = await db
+    .select()
+    .from(payments)
+    .where(
+      and(
+        or(eq(payments.fromAccountId, acct.id), eq(payments.toAccountId, acct.id)),
+        ...(range ? [gte(payments.at, range.from), lt(payments.at, range.to)] : []),
+      ),
+    )
+    .orderBy(desc(payments.at))
+    .limit(limit);
+  const txns = card
+    ? await db
+        .select()
+        .from(cardTxns)
+        .where(
+          and(
+            eq(cardTxns.cardId, card.id),
+            ...(range ? [gte(cardTxns.at, range.from), lt(cardTxns.at, range.to)] : []),
+          ),
+        )
+        .orderBy(desc(cardTxns.at))
+        .limit(limit)
+    : [];
+  const items = [
+    ...orders.map((o) => ({
+      id: `reload-${o.id}`,
+      type: 'reload' as const,
+      at: o.createdAt.toISOString(),
+      status: o.status,
+      amount: o.amount,
+      fee: (Number.parseFloat(o.fee) + Number.parseFloat(o.cost)).toFixed(6),
+      orderId: o.id.toString(),
+      deadline: o.deadline.toISOString(),
+      tx: o.settledTx ?? o.openedTx,
+      auto: o.auto || autoTxs.has(o.openedTx?.toLowerCase()),
+    })),
+    ...claims.map((c) => ({
+      id: `cashback-${c.epoch}`,
+      type: 'cashback' as const,
+      at: c.at.toISOString(),
+      status: 'claimed',
+      amount: c.amount,
+      fee: '0',
+      orderId: null,
+      deadline: null,
+      tx: c.tx,
+      auto: false,
+    })),
+    ...pays.map((x) => {
+      const sent = x.fromAccountId === acct.id;
+      return {
+        id: `pay-${x.id}`,
+        type: sent ? ('paid' as const) : ('received' as const),
+        at: x.at.toISOString(),
+        status: 'settled',
+        amount: sent ? `-${x.amount}` : x.amount,
+        fee: '0',
+        orderId: null,
+        deadline: null,
+        tx: x.txHash,
+        auto: false,
+        counterparty: sent ? x.toNumber : x.fromNumber,
+      };
+    }),
+    ...txns.map((x) => ({
+      id: `card-${x.id}`,
+      type: 'card' as const,
+      at: x.at.toISOString(),
+      status: x.status,
+      amount: x.isCredit ? x.amount : `-${x.amount}`,
+      fee: '0',
+      orderId: null,
+      deadline: null,
+      tx: null,
+      auto: false,
+      merchant: x.merchant,
+      kind: x.type,
+    })),
+  ];
+  return items.sort((a, b) => (a.at < b.at ? 1 : -1));
+}
+
 export const passkeyAuthRouter = {
   /** A single-use sign-in challenge for a discoverable passkey prompt. */
   passkeyBegin: withSvc.mutation(async ({ ctx }) => {
@@ -307,7 +551,13 @@ export const passkeyAuthRouter = {
       .select()
       .from(passkeys)
       .where(eq(passkeys.credentialId, input.assertion.credentialId));
-    if (!p) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'unknown passkey' });
+    if (!p)
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'This passkey is not linked to a Zelto account. It may have been removed.',
+      });
+    if (p.pending)
+      throw new TRPCError({ code: 'UNAUTHORIZED', message: 'this passkey is not added to the account yet' });
     const key: StoredPasskey = {
       credentialId: p.credentialId,
       pubX: p.pubX as Hex,
@@ -319,16 +569,10 @@ export const passkeyAuthRouter = {
     const [acct] = await db.select().from(accounts).where(eq(accounts.id, p.accountId));
     if (!acct) throw new TRPCError({ code: 'UNAUTHORIZED' });
     // Deployed account: the passkey must still be the one installed on chain (a replaced key no longer signs in).
+    // A second passkey always signs in against the chain: it only exists once its install op landed.
     const code = await ctx.svc.publicClient.getCode({ address: acct.address as Address });
-    if (code && code !== '0x') {
-      const [x, y] = await ctx.svc.publicClient
-        .readContract({
-          address: WEBAUTHN_VALIDATOR,
-          abi: webAuthnValidatorAbi,
-          functionName: 'webAuthnValidatorStorage',
-          args: [acct.address as Address],
-        })
-        .catch(() => [0n, 0n] as const);
+    if ((code && code !== '0x') || p.slot === 'second') {
+      const [x, y] = await onchainKey(ctx.svc, validatorFor(ctx.svc, p.slot), acct.address as Address);
       if (x !== BigInt(key.pubX) || y !== BigInt(key.pubY))
         throw new TRPCError({
           code: 'UNAUTHORIZED',
@@ -338,7 +582,7 @@ export const passkeyAuthRouter = {
     const at = now(ctx);
     await takeChallenge(db, nonce, 'login', at, null);
     await db.update(passkeys).set({ lastUsedAt: at }).where(eq(passkeys.credentialId, key.credentialId));
-    const s = await issueSession(ctx.auth, acct.address as Address);
+    const s = await issueSession(ctx.auth, acct.address as Address, undefined, key.credentialId);
     return { token: s.token, address: s.address, expiresAt: s.expiresAt.toISOString() };
   }),
 
@@ -414,72 +658,7 @@ export const webRouters = {
   }),
 
   /** Newest first: reloads (open / filled / refunded), cashback claims, card transactions. */
-  history: authedSvc.query(async ({ ctx }) => {
-    const db = ctx.auth.db;
-    const acct = await accountOf(db, ctx.account);
-    const card = await cardOf(db, acct.id);
-    const orders = await db
-      .select()
-      .from(reloadOrders)
-      .where(eq(reloadOrders.accountId, acct.id))
-      .orderBy(desc(reloadOrders.createdAt))
-      .limit(100);
-    const claims = await db
-      .select()
-      .from(cashbackClaims)
-      .where(eq(cashbackClaims.account, ctx.account))
-      .orderBy(desc(cashbackClaims.at))
-      .limit(100);
-    const txns = card
-      ? await db
-          .select()
-          .from(cardTxns)
-          .where(eq(cardTxns.cardId, card.id))
-          .orderBy(desc(cardTxns.at))
-          .limit(100)
-      : [];
-    const items = [
-      ...orders.map((o) => ({
-        id: `reload-${o.id}`,
-        type: 'reload' as const,
-        at: o.createdAt.toISOString(),
-        status: o.status,
-        amount: o.amount,
-        fee: (Number.parseFloat(o.fee) + Number.parseFloat(o.cost)).toFixed(6),
-        orderId: o.id.toString(),
-        deadline: o.deadline.toISOString(),
-        tx: o.settledTx ?? o.openedTx,
-        auto: o.auto,
-      })),
-      ...claims.map((c) => ({
-        id: `cashback-${c.epoch}`,
-        type: 'cashback' as const,
-        at: c.at.toISOString(),
-        status: 'claimed',
-        amount: c.amount,
-        fee: '0',
-        orderId: null,
-        deadline: null,
-        tx: c.tx,
-        auto: false,
-      })),
-      ...txns.map((x) => ({
-        id: `card-${x.id}`,
-        type: 'card' as const,
-        at: x.at.toISOString(),
-        status: x.status,
-        amount: x.isCredit ? x.amount : `-${x.amount}`,
-        fee: '0',
-        orderId: null,
-        deadline: null,
-        tx: null,
-        auto: false,
-        merchant: x.merchant,
-        kind: x.type,
-      })),
-    ];
-    return items.sort((a, b) => (a.at < b.at ? 1 : -1)).slice(0, 150);
-  }),
+  history: authedSvc.query(async ({ ctx }) => (await activityOf(ctx.auth.db, ctx.account)).slice(0, 150)),
 };
 
 export const cardRouter = t.router({
@@ -671,6 +850,80 @@ export const reloadRouter = t.router({
     }),
 });
 
+/** What a landed op changes in Zelto's records (the chain already has it). */
+async function afterLanded(
+  ctx: OpCtx,
+  accountId: string,
+  kind: string,
+  summary: Record<string, unknown>,
+  txHash: Hex,
+) {
+  const db = ctx.auth.db;
+  switch (kind) {
+    case 'revoke':
+      await db
+        .update(autoreloadPolicies)
+        .set({ active: false })
+        .where(eq(autoreloadPolicies.accountId, accountId));
+      break;
+    case 'autoreload': {
+      const r = summary.rules as {
+        floor: string;
+        target: string;
+        maxPerReload: string;
+        dailyCap: string;
+        expiry: number;
+      };
+      const row = {
+        cardId: summary.cardId as string,
+        floor: formatUnits(BigInt(r.floor), 6),
+        target: formatUnits(BigInt(r.target), 6),
+        dailyCap: formatUnits(BigInt(r.dailyCap), 6),
+        maxPerReload: formatUnits(BigInt(r.maxPerReload), 6),
+        expiresAt: new Date(r.expiry * 1000),
+        permissionId: summary.permissionId as string,
+        keyNonce: summary.keyNonce as number,
+        sessionKeyAddr: summary.sessionKey as string,
+        active: true,
+      };
+      await db
+        .insert(autoreloadPolicies)
+        .values({ accountId, ...row })
+        .onConflictDoUpdate({ target: autoreloadPolicies.accountId, set: row });
+      break;
+    }
+    case 'pay': {
+      const to = getAddress(summary.to as Address);
+      const [recipient] = await db.select({ id: accounts.id }).from(accounts).where(eq(accounts.address, to));
+      await db
+        .insert(payments)
+        .values({
+          fromAccountId: accountId,
+          toAccountId: recipient?.id ?? null,
+          toAddress: to,
+          // read after landing: the sender may have registered its number in this very op
+          fromNumber: await numberOf(ctx.svc, ctx.account),
+          toNumber: Number(summary.number),
+          amount: formatUnits(BigInt(summary.amount as string), 6),
+          txHash,
+        })
+        .onConflictDoNothing();
+      break;
+    }
+    case 'passkeyAdd':
+      await db
+        .update(passkeys)
+        .set({ pending: false })
+        .where(
+          and(eq(passkeys.credentialId, summary.credentialId as string), eq(passkeys.accountId, accountId)),
+        );
+      break;
+    case 'passkeyRemove':
+      await db.delete(passkeys).where(and(eq(passkeys.accountId, accountId), eq(passkeys.slot, 'second')));
+      break;
+  }
+}
+
 export const opsRouter = t.router({
   /** Claim every claimable cashback epoch (claims are also added to any other op built). */
   claimBuild: authedSvc.mutation(({ ctx }) => buildOp(ctx, 'claim', [], {})),
@@ -716,6 +969,12 @@ export const opsRouter = t.router({
       .from(passkeys)
       .where(and(eq(passkeys.credentialId, input.assertion.credentialId), eq(passkeys.accountId, acct.id)));
     if (!pk) throw new TRPCError({ code: 'UNAUTHORIZED', message: 'not a passkey of this account' });
+    const builtFor = (p.summary as { passkey?: string }).passkey;
+    if (builtFor && builtFor !== pk.credentialId)
+      throw new TRPCError({
+        code: 'UNAUTHORIZED',
+        message: 'sign with the passkey this confirmation was built for',
+      });
     const key: StoredPasskey = {
       credentialId: pk.credentialId,
       pubX: pk.pubX as Hex,
@@ -746,12 +1005,7 @@ export const opsRouter = t.router({
         ? null
         : `the operation reverted${r.revertReason ? ` (${r.revertReason.slice(0, 74)})` : ''}`;
       await db.update(pendingOps).set({ status, txHash: r.txHash, error }).where(eq(pendingOps.id, p.id));
-      if (r.success && p.kind === 'revoke') {
-        await db
-          .update(autoreloadPolicies)
-          .set({ active: false })
-          .where(eq(autoreloadPolicies.accountId, acct.id));
-      }
+      if (r.success) await afterLanded(ctx, acct.id, p.kind, p.summary as Record<string, unknown>, r.txHash);
       return { status, txHash: r.txHash, error };
     } catch (e) {
       const error = (e instanceof Error ? e.message : String(e)).split('\n')[0]?.slice(0, 300) ?? 'failed';

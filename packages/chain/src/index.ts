@@ -5,3 +5,4 @@ export * from './deployments';
 export * from './events';
 export * from './infra';
 export * from './p256';
+export * from './validator2';

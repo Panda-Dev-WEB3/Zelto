@@ -1,7 +1,7 @@
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch';
 import { ingestIzipayWebhook } from '@zelto/filler';
 import { Hono } from 'hono';
-import { type AuthConfig, sessionAccount } from './auth';
+import { type AuthConfig, sessionOf } from './auth';
 import { appRouter } from './router';
 import type { ApiServices } from './trpc';
 
@@ -21,13 +21,22 @@ export function createApp(auth: AuthConfig, opts: AppOptions = {}) {
       endpoint: '/trpc',
       req: c.req.raw,
       router: appRouter,
-      createContext: async ({ req }) => ({
-        auth,
-        account: await sessionAccount(auth, req.headers.get('authorization')),
-        svc: opts.services,
-      }),
+      createContext: async ({ req }) => {
+        const session = await sessionOf(auth, req.headers.get('authorization'));
+        return {
+          auth,
+          account: session?.account ?? null,
+          passkey: session?.passkey ?? null,
+          svc: opts.services,
+        };
+      },
       // Account data and card details must never sit in a cache.
       responseMeta: () => ({ headers: new Headers({ 'cache-control': 'no-store' }) }),
+      // Unexpected failures reach the operator's log; the client only sees a generic message.
+      onError: ({ error, path }) => {
+        if (error.code === 'INTERNAL_SERVER_ERROR')
+          console.error(`[api] ${path ?? '?'}:`, error.cause ?? error);
+      },
     }),
   );
   const secret = opts.izipayWebhookSecret;

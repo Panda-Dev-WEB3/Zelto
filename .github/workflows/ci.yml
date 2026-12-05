@@ -136,7 +136,9 @@ jobs:
         run: bun run test:local:m6
       - name: M7 weekly cashback (simulated week, pro-rata, claim, expiry; local clone of 46630)
         run: bun run test:local:m7
-      - name: Playwright Chromium (for the M8a browser test)
+      - name: Playwright Chromium (for the M8a and M8b browser tests)
         run: bunx playwright install --with-deps chromium-headless-shell
       - name: M8a web app in Chromium with a virtual passkey (local clone of 46630)
         run: bun run test:local:m8a
+      - name: M8b auto-reload settings, pay a Zelto number, statements, second passkey (Chromium; local clone of 46630)
+        run: bun run test:local:m8b

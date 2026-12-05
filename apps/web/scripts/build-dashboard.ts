@@ -6,7 +6,8 @@ import { join } from 'node:path';
 
 const root = join(import.meta.dir, '..');
 // Chain and contracts the operation check compares against (src/dashboard/config.js). ZELTO_DEPLOYMENT picks the
-// deployment JSON (default: the recorded Robinhood testnet deployment); ZELTO_CHAIN_NAME and ZELTO_TESTNET label it.
+// deployment JSON (default: the recorded Robinhood testnet deployment); ZELTO_CHAIN_NAME and ZELTO_TESTNET label it;
+// ZELTO_RPC_URL is the chain RPC the browser reads Zelto numbers from.
 const deploymentFile = process.env.ZELTO_DEPLOYMENT ?? join(root, '../../contracts/deployments/46630.json');
 const d = (await Bun.file(deploymentFile).json()) as Record<string, string | number>;
 for (const k of ['chainId', 'usdc', 'reloadEscrow', 'cashbackDistributor'])
@@ -15,7 +16,19 @@ const config = {
   chainId: Number(d.chainId),
   chainName: process.env.ZELTO_CHAIN_NAME ?? (d.chainId === 46630 ? 'Robinhood testnet' : 'Elysium'),
   testnet: (process.env.ZELTO_TESTNET ?? (d.chainId === 46630 ? '1' : '0')) === '1',
-  contracts: { usdc: d.usdc, reloadEscrow: d.reloadEscrow, cashbackDistributor: d.cashbackDistributor },
+  contracts: Object.fromEntries(
+    [
+      'usdc',
+      'reloadEscrow',
+      'cashbackDistributor',
+      'numberRegistry',
+      'autoReloadPolicy',
+      'sessionKeySigner',
+      'webAuthnValidator2',
+    ].flatMap((k) => (d[k] ? [[k, d[k]]] : [])),
+  ),
+  // Payments resolve the Zelto number on chain through this RPC, not through the Zelto API.
+  rpcUrl: process.env.ZELTO_RPC_URL ?? (d.chainId === 46630 ? 'https://rpc.testnet.chain.robinhood.com' : ''),
 };
 const result = await Bun.build({
   entrypoints: [join(root, 'src/dashboard/app.jsx')],

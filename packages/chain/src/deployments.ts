@@ -18,6 +18,8 @@ export type ZeltoDeployment = {
   /** Auto-reload permission modules (M6), when deployed. */
   autoReloadPolicy?: Address;
   sessionKeySigner?: Address;
+  /** Second-passkey validator: a copy of the WebAuthn validator v0.0.3 runtime (M8b), when deployed. */
+  webAuthnValidator2?: Address;
 };
 
 export const DEPLOYMENTS: Record<number, ZeltoDeployment> = {

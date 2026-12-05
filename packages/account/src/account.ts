@@ -16,13 +16,17 @@ const KERNEL_ADDRESSES = {
 } as const;
 
 /** The WebAuthn (passkey) validator plugin for `webAuthnKey`. `getEnableData()` is its install data. */
-export const toZeltoPasskeyValidator = (client: PublicClient<Transport, Chain>, webAuthnKey: WebAuthnKey) =>
+export const toZeltoPasskeyValidator = (
+  client: PublicClient<Transport, Chain>,
+  webAuthnKey: WebAuthnKey,
+  validatorAddress: Address = INFRA.WEBAUTHN_VALIDATOR_V003,
+) =>
   toPasskeyValidator(client, {
     webAuthnKey,
     entryPoint: ENTRYPOINT,
     kernelVersion: KERNEL_VERSION,
     validatorContractVersion: PasskeyValidatorContractVersion.V0_0_3_PATCHED,
-    validatorAddress: INFRA.WEBAUTHN_VALIDATOR_V003,
+    validatorAddress,
   });
 
 /**
@@ -51,6 +55,25 @@ export async function createPasskeyAccount(
 }
 
 export type PasskeyAccount = Awaited<ReturnType<typeof createPasskeyAccount>>;
+
+/**
+ * The same Zelto account, signing with a second passkey installed on the validator copy (`webAuthnValidator2`) as
+ * a non-root validator with `execute` access (installValidatorCall, signed by the primary passkey). Equal in power.
+ */
+export async function createSecondPasskeyAccount(
+  client: PublicClient<Transport, Chain>,
+  webAuthnKey: WebAuthnKey,
+  address: Address,
+  validator: Address,
+) {
+  return createKernelAccount(client, {
+    entryPoint: ENTRYPOINT,
+    kernelVersion: KERNEL_VERSION,
+    plugins: { regular: await toZeltoPasskeyValidator(client, webAuthnKey, validator) },
+    address,
+    ...KERNEL_ADDRESSES,
+  });
+}
 
 /** The ECDSA validator plugin for the Google/Apple (MetaMask Embedded Wallets) key. `getEnableData()` = owner. */
 export const toZeltoEcdsaValidator = (client: PublicClient<Transport, Chain>, signer: LocalAccount) =>

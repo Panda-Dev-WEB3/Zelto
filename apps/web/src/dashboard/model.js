@@ -29,12 +29,22 @@ export function claimable(epochs, now = Date.now()) {
 
 const STATUS = {open: 'Pending', filled: 'Filled', refunded: 'Refunded'};
 
+/** "12345678" -> "1234 5678" (Zelto numbers, pay-a-user). */
+export const zeltoNumber = n => {
+  const v = String(n ?? '').replace(/[^0-9]/g, '');
+  return v.length === 8 ? `${v.slice(0, 4)} ${v.slice(4)}` : v;
+};
+
 /** API history items -> activity rows the dashboard lists. */
 export function activityFrom(history) {
   return history.map(h => {
     if (h.type === 'reload') {
       const total = decimalToCents(h.amount) + decimalToCents(h.fee);
       return {id: h.id, type: 'Reload', label: h.auto ? 'Automatic card reload' : 'Card reload', amount: -total, fee: decimalToCents(h.fee), status: STATUS[h.status] ?? h.status, date: h.at, orderId: h.orderId, deadline: h.deadline, tx: h.tx};
+    }
+    if (h.type === 'paid' || h.type === 'received') {
+      const who = h.counterparty ? zeltoNumber(h.counterparty) : 'a Zelto account';
+      return {id: h.id, type: 'Payment', label: h.type === 'paid' ? `Paid ${who}` : `Received from ${who}`, amount: decimalToCents(h.amount), fee: 0, status: 'Completed', date: h.at, tx: h.tx};
     }
     if (h.type === 'cashback') return {id: h.id, type: 'Cashback', label: 'Weekly cashback claimed', amount: decimalToCents(h.amount), fee: 0, status: 'Completed', date: h.at, tx: h.tx};
     const credit = !String(h.amount).startsWith('-');
@@ -46,7 +56,7 @@ export function activityFrom(history) {
 export const ordersFrom = activity => activity.filter(a => a.type === 'Reload').map(a => ({id: a.orderId, amount: -a.amount, fee: a.fee, status: a.status, deadline: Date.parse(a.deadline), created: Date.parse(a.date), auto: a.label.startsWith('Automatic')}));
 
 /** Everything the views render, from the API's answers. Time is the chain's (balance.chainTime) when known. */
-export function viewState({account, balance, card, history, epochs}, fallbackNow = Date.now()) {
+export function viewState({account, balance, card, history, epochs, autoreload = null, passkeys = null, months = []}, fallbackNow = Date.now()) {
   const now = balance.chainTime ? Date.parse(balance.chainTime) : fallbackNow;
   const activity = activityFrom(history);
   const open = claimable(epochs, now);
@@ -65,10 +75,35 @@ export function viewState({account, balance, card, history, epochs}, fallbackNow
     epochs,
     activity,
     orders: ordersFrom(activity),
+    autoreload,
+    passkeys: passkeys ?? {passkeys: [], canAdd: false, available: false},
+    months,
   };
 }
 
-export const ACTIVITY_TYPES = ['All', 'Reload', 'Card', 'Cashback'];
+const cents = v => Math.round(Number(v) * 100);
+
+/**
+ * Auto-reload form -> rules for autoreload.build, checked against the limits autoreload.get returned (the API and
+ * the contract check them again). Throws a user-facing message.
+ */
+export function rulesInput(v, limits) {
+  const floor = amount(v.floor), target = amount(v.target), maxPerReload = amount(v.maxPerReload), dailyCap = amount(v.dailyCap);
+  const days = Number(v.days);
+  if (!Number.isInteger(days) || days < 1 || days > limits.maxDays) throw Error(`Choose between 1 and ${limits.maxDays} days.`);
+  if (cents(target) <= cents(floor)) throw Error('The target must be above the floor.');
+  if (cents(target) > cents(limits.maxTarget)) throw Error(`The target can be at most $${money(cents(limits.maxTarget))}.`);
+  if (cents(maxPerReload) < cents(limits.minReload)) throw Error(`Each reload must allow at least $${money(cents(limits.minReload))}.`);
+  if (cents(maxPerReload) > cents(limits.perReload)) throw Error(`Each reload can be at most $${money(cents(limits.perReload))}.`);
+  if (cents(dailyCap) < cents(maxPerReload)) throw Error('The daily cap must be at least the amount per reload.');
+  if (cents(dailyCap) > cents(limits.perAccountDay)) throw Error(`The daily cap can be at most $${money(cents(limits.perAccountDay))}.`);
+  return {floor, target, maxPerReload, dailyCap, days};
+}
+
+/** Base64 file from statements.get -> Blob. */
+export const fileBlob = f => new Blob([Uint8Array.from(atob(f.base64), c => c.charCodeAt(0))], {type: f.mime});
+
+export const ACTIVITY_TYPES = ['All', 'Reload', 'Card', 'Payment', 'Cashback'];
 
 export function rowsFor(activity, query = '', type = 'All', month = '') {
   return [...activity].sort((a, b) => b.date.localeCompare(a.date)).filter(e => (type === 'All' || e.type === type) && (!month || e.date.startsWith(month)) && (`${e.label} ${e.id} ${e.type} ${e.status}`).toLowerCase().includes(query.toLowerCase()));

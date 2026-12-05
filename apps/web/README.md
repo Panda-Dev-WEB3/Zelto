@@ -31,10 +31,12 @@ The original photos and brand renders (about 335 MB) are not in git. The site on
 - Public copy avoids the spec's "never say" list (`docs/spec/overview.md` §9).
 - Dashboard view model: amount input, base-unit rounding (never up), API history → activity and orders, cashback claimability, filtering, and CSV escaping.
 
-The full flow runs in a real browser in CI: `bun run test:local:m8a` (root) drives the built dashboard in headless Chromium with a virtual passkey against the chain, API, filler, indexer and izipay mock.
+The full flow runs in a real browser in CI: `bun run test:local:m8a` and `bun run test:local:m8b` (root) drive the built dashboard in headless Chromium with virtual passkeys against the chain, API, filler, indexer, keeper and izipay mock.
 
 ## Not production-ready yet
 
-`/dashboard` talks to the API (M8a): passkey onboarding and sign-in, balances and activity, card issue, card details, reload and refund, freeze, cashback claim, and the test-USDC faucet. Every money-moving operation is built by the API, checked in the browser against the contract addresses compiled into the bundle, and signed with the passkey.
+`/dashboard` talks to the API (M8a, M8b): passkey onboarding and sign-in, balances and activity, card issue, card details, reload and refund, freeze, cashback claim, the test-USDC faucet, auto-reload rules, payments by Zelto number, monthly statements (CSV, PDF) and a second passkey. Every money-moving operation is built by the API, checked in the browser against the contract addresses compiled into the bundle, and signed with the passkey.
 
-Still to come (M8b): auto-reload rules, pay-a-user, statements, passkey and guardian management (these show "Coming soon"), HTTPS hosting with the API on the same origin, Lighthouse ≥ 90, and the iOS / Android / desktop passkey matrix. Passkeys need a domain: open the preview as `http://localhost:4178`, not `127.0.0.1`. Don't host `/dashboard` publicly before M8b.
+The browser resolves a Zelto number on chain itself (`ZELTO_RPC_URL` at build time, default the Robinhood testnet RPC) and refuses to pay if the API's answer differs.
+
+Still to come (M8c): HTTPS hosting with the API on the same origin, Lighthouse ≥ 90 (the dashboard bundle is about 570 KB), and the iOS / Android / desktop passkey matrix. The recovery guardian and the Google/Apple signer in the UI come later ("Coming soon"). Passkeys need a domain: open the preview as `http://localhost:4178`, not `127.0.0.1`. Don't host `/dashboard` publicly before M8c.

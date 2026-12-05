@@ -139,7 +139,9 @@ risk_events(id bigserial pk, account_id uuid, kind text, detail jsonb, action te
 
 ## 6. API (tRPC procedures)
 
-`auth.challenge`, `auth.verify` · `account.get`, `account.balance`, `account.history` · `card.create`, `card.get`, `card.secrets` (device-encrypted), `card.freeze`, `card.unfreeze` · `reload.quote(amount)` → `{fee, total, capLeft}`, `reload.build(amount)` → UserOp to sign, `reload.status(id)` · `autoreload.set`, `autoreload.clear` · `cashback.epochs`, `cashback.proof(epoch)` · `pay.lookup(number)`, `pay.build(number, amount)` · `fund.routes(asset, fromChain)` (Relay, canonical bridge, KyberSwap/0x quotes) · `statements.list`, `statements.get(month)`.
+`auth.challenge`, `auth.verify` · `account.get`, `account.balance`, `account.history` · `card.create`, `card.get`, `card.secrets` (device-encrypted), `card.freeze`, `card.unfreeze` · `reload.quote(amount)` → `{fee, total, capLeft}`, `reload.build(amount)` → UserOp to sign, `reload.status(id)` · `autoreload.get`, `autoreload.build(rules)` → install (or replace) the permission, `autoreload.revokeBuild` · `cashback.epochs`, `cashback.proof(epoch)` · `pay.lookup(number)`, `pay.build(number, amount)` · `passkeys.list`, `passkeys.addBuild`, `passkeys.removeBuild` · `fund.routes(asset, fromChain)` (Relay, canonical bridge, KyberSwap/0x quotes) · `statements.list`, `statements.get(month, csv|pdf)`.
+
+As built (M8a/M8b): every `*Build` returns an unsigned UserOp that the browser checks against the compiled contract addresses before the passkey signs it, then `ops.submit`. An account's first operation also registers its 8-digit Zelto number. A second passkey lives on an exact copy of the WebAuthn validator (`webAuthnValidator2` in the deployment record) installed as a non-root validator.
 
 Webhooks: `POST /hooks/card/:provider` (signature verified) for transactions, balance changes and card status.
 
@@ -193,7 +195,8 @@ As built in M7 (`services/cashback`): eligible spend = settled USD purchases min
 | M6 | `AutoReloadPolicy` + `SessionKeySigner` + keeper | Session key cannot call anything but `open` to the user's own card (`bun run m6:testnet`: 15+ other uses refused at validation) |
 | M7 | Cashback engine + claim calls (claim button wired in M8) | Simulated week pays the right leaves, pro-rata scaling tested (`bun run m7:testnet`: three accounts at real tiers 0/2/3, second epoch at 50% scale, proofs checked against the chain) |
 | M8a | Web app wired to the API: passkey onboarding and sign-in, balance and activity, card issue/details/freeze (Zelto-side: reloads and auto-reload stop; the card balance stays spendable), reload + refund, cashback claim | `bun run test:local:m8a` in CI (Chromium + virtual passkey, tampered op refused before signing), real passkey in desktop Chrome, `bun run m8a:testnet` |
-| M8b | Auto-reload rules UI, pay-a-user, statements, HTTPS hosting | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |
+| M8b | Auto-reload rules UI, pay a Zelto number, monthly statements (CSV, PDF), a second passkey | `bun run test:local:m8b` in CI (two Chromium users, tampered payee and lying lookup refused before signing, keeper reload, second passkey signs in and signs, statements), `bun run m8b:testnet` |
+| M8c | HTTPS hosting with the API on the same origin | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |
 | M9 | Risk service, geofence, status page, provider B stub | Chaos and admin-path tests pass |
 | M10 | Mainnet deploy (fresh deployer, fresh multisig), closed beta | 100 accounts, every fill reviewed for 7 days |
 

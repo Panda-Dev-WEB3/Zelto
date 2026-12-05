@@ -325,6 +325,12 @@ export const passkeys = pgTable(
     pubX: text('pub_x').notNull(), // 0x-hex P-256 coordinates
     pubY: text('pub_y').notNull(),
     rpId: text('rp_id').notNull(),
+    /** primary = the root WebAuthn validator; second = the validator copy (M8b), a non-root validator. */
+    slot: text('slot', { enum: ['primary', 'second'] })
+      .notNull()
+      .default('primary'),
+    /** A second passkey stays pending until the op installing it on chain lands. */
+    pending: boolean('pending').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
   },
@@ -348,7 +354,19 @@ export const pendingOps = pgTable(
     accountId: uuid('account_id')
       .notNull()
       .references(() => accounts.id),
-    kind: text('kind', { enum: ['reload', 'refund', 'claim', 'revoke', 'faucet'] }).notNull(),
+    kind: text('kind', {
+      enum: [
+        'reload',
+        'refund',
+        'claim',
+        'revoke',
+        'faucet',
+        'autoreload',
+        'pay',
+        'passkeyAdd',
+        'passkeyRemove',
+      ],
+    }).notNull(),
     userOpHash: text('user_op_hash').notNull().unique(),
     /** The unsigned v0.7 UserOperation, bigints as decimal strings. */
     op: jsonb('op').notNull(),
@@ -360,4 +378,29 @@ export const pendingOps = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
   },
   (t) => [index('pending_ops_account_idx').on(t.accountId)],
+);
+
+// ------------------------------------------------------------------ web app (M8b)
+
+/** Zelto-to-Zelto payments (pay-a-user), written when the transfer op lands. Both sides read it for history. */
+export const payments = pgTable(
+  'payments',
+  {
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    fromAccountId: uuid('from_account_id')
+      .notNull()
+      .references(() => accounts.id),
+    toAccountId: uuid('to_account_id').references(() => accounts.id),
+    toAddress: text('to_address').notNull(),
+    /** Zelto numbers at payment time (the sender's may be null if it registered in the same op). */
+    fromNumber: integer('from_number'),
+    toNumber: integer('to_number').notNull(),
+    amount: usdc('amount').notNull(),
+    txHash: text('tx_hash').notNull().unique(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('payments_from_idx').on(t.fromAccountId, t.at),
+    index('payments_to_idx').on(t.toAccountId, t.at),
+  ],
 );

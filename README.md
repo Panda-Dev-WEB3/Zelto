@@ -25,10 +25,11 @@ Status: building. Nothing is live.
 | `services/keeper` | Auto-reload keeper: card below floor -> session-key UserOp `open` (min of target gap, max per reload, remaining daily cap); derived session keys; logs every decision |
 | `services/izipay-mock` | izipay sandbox (ported from Spindle, MIT): signed API, invoices, signed webhooks, fault injection |
 | `services/cashback` | Weekly cashback: syncs the izipay transaction feed, eligible spend (purchases minus refunds; top-ups never count) x 1% x tier multiplier, pro-rata scaling to the pool, Merkle tree + CSV, posts the root, expires epochs after 180 days |
-| `services/api` | Hono + tRPC v11. Sign-in with the smart account (EIP-4361 message, ERC-1271 / ERC-6492 signature) or with a passkey (one touch, key checked on chain once deployed), 15-minute JWT sliding up to 12 h; web-app procedures: account, card (issue, step-up + device-sealed details, freeze), reload, cashback claim, test-USDC faucet; operations are built here and signed in the browser |
+| `services/api` | Hono + tRPC v11. Sign-in with the smart account (EIP-4361 message, ERC-1271 / ERC-6492 signature) or with a passkey (one touch, key checked on chain once deployed), 15-minute JWT sliding up to 12 h; web-app procedures: account, card (issue, step-up + device-sealed details, freeze), reload, cashback claim, test-USDC faucet, auto-reload settings, pay a Zelto number, second passkey, monthly statements (CSV, PDF); operations are built here and signed in the browser |
 | `packages/client` | Browser side of passkey signing: WebAuthn create/get, the operation check (recomputes the UserOp hash, decodes every Kernel call against the contract addresses compiled into the app, refuses anything else), ECDH + AES-GCM card-details opening |
-| `apps/web` | Website: static marketing pages (`site/`) and the `/dashboard` React app wired to the API (passkey onboarding, card, reload, freeze, cashback claim); self-hosted fonts, no third-party requests. See `apps/web/README.md` |
+| `apps/web` | Website: static marketing pages (`site/`) and the `/dashboard` React app wired to the API (passkey onboarding, card, reload, freeze, cashback claim, auto-reload, payments, statements, second passkey); self-hosted fonts, no third-party requests. See `apps/web/README.md` |
 | `contracts` | Foundry. `ReloadEscrow` (§3.2: fill or refund; caps behind a 48 h delay), `FeeSplitter` (80/10/5/5), `CashbackDistributor` (weekly Merkle, 24 h veto, 180-day expiry), `NumberRegistry` (self-registered 8-digit numbers with a Luhn check digit), `AutoReloadPolicy` + `SessionKeySigner` (auto-reload Kernel permission), `ZELTStaking` (tiers; ZELT comes from a launchpad), `BurnRouter` + `UniswapV2Adapter`, `MockUSDC` (test-only) |
+| `scripts/m8b-e2e.ts` | M8b end to end: two Chromium users pay each other by Zelto number, auto-reload on, changed and off (keeper reload in between), a second passkey added, used and removed, monthly statements as CSV and PDF |
 | `scripts/m8a-e2e.ts` | M8a end to end: the dashboard in headless Chromium with a virtual passkey against chain, API, filler, indexer and izipay mock |
 | `scripts/m1b-e2e.ts` | M1b end to end: Google/Apple second signer, equal-key sends, recovery |
 | `scripts/m1-e2e.ts` | M1 end to end: counterfactual passkey account deploys and sends USDC |
@@ -56,6 +57,9 @@ bun run m7:testnet     # M7 on testnet 46630: post + proofs (claims saved to pri
 bun run test:local:m8a # M8a on the local clone: dashboard in Chromium with a virtual passkey (create, card, faucet, sign in, tampered op refused, reload, details, freeze, claim)
 bun run m8a:testnet    # M8a on testnet 46630 (cashback claim skipped: 24 h window)
 bun run m8a:manual     # the M8a local stack left running on http://localhost:4178 for a real passkey in your browser
+bun run test:local:m8b # M8b on the local clone: pay by Zelto number (tampered payee and lying lookup refused), auto-reload on/changed/off with a keeper reload, second passkey, statements
+bun run m8b:testnet    # M8b on testnet 46630
+bun run deploy:validator2  # deploy the second-passkey validator copy on testnet 46630 and record it (once per chain)
 bun run test:local:m4-auth  # smart-account sign-in on the local clone (passkey 6492/1271 + second signer)
 bun run web:dev        # website on http://localhost:4178, /trpc proxied to API_URL (default :8787); web:check = build + site checks
                        # dashboard with live data: run the API with the web-app env (services/api/src/main.ts header)

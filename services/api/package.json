@@ -17,9 +17,11 @@
     "@zelto/client": "workspace:*",
     "@zelto/db": "workspace:*",
     "@zelto/filler": "workspace:*",
+    "@zelto/keeper": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
     "jose": "6.2.19",
+    "pdf-lib": "1.17.1",
     "viem": "2.58.8",
     "zod": "4.6.7"
   },

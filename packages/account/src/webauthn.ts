@@ -24,7 +24,8 @@ import {
   type Transport,
 } from 'viem';
 import { getUserOperationHash, type UserOperation } from 'viem/account-abstraction';
-import { createPasskeyAccount, ENTRYPOINT } from './account';
+import { createPasskeyAccount, createSecondPasskeyAccount, ENTRYPOINT } from './account';
+import { executeSingle } from './autoreload';
 import { type Call, GAS } from './bundler';
 
 const P256_N = BigInt('0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551');
@@ -128,19 +129,28 @@ export async function passkeyAccountAddress(
   return (await createPasskeyAccount(client, verifyOnlyWebAuthnKey(key, true))).address;
 }
 
-/** An unsigned v0.7 UserOperation for `calls` from the passkey account at `address`, and its hash. */
+/**
+ * An unsigned v0.7 UserOperation for `calls` from the passkey account at `address`, and its hash.
+ * `opts.validator` (the validator copy) builds it for a second passkey: a non-root nonce key for that validator.
+ */
 export async function buildUnsignedUserOp(
   client: PublicClient<Transport, Chain>,
   key: StoredPasskey,
   address: Address,
   calls: readonly Call[],
-  opts: { callGasLimit?: bigint } = {},
+  opts: { callGasLimit?: bigint; validator?: Address } = {},
 ): Promise<{ op: UserOperation<'0.7'>; userOpHash: Hex }> {
-  const account = await createPasskeyAccount(client, verifyOnlyWebAuthnKey(key, true), 0n, address);
+  const webAuthnKey = verifyOnlyWebAuthnKey(key, true);
+  const account = opts.validator
+    ? await createSecondPasskeyAccount(client, webAuthnKey, address, opts.validator)
+    : await createPasskeyAccount(client, webAuthnKey, 0n, address);
   const deployed = await account.isDeployed();
   const [nonce, callData, fees] = await Promise.all([
     account.getNonce(),
-    account.encodeCalls(calls),
+    // A lone self-call is wrapped in `execute` (the SDK would send it bare): a second passkey may only call `execute`.
+    calls.length === 1 && calls[0]?.to.toLowerCase() === address.toLowerCase()
+      ? executeSingle(address, calls[0].value ?? 0n, calls[0].data ?? '0x')
+      : account.encodeCalls(calls),
     client.estimateFeesPerGas(),
   ]);
   const factoryArgs = deployed ? {} : await account.getFactoryArgs();

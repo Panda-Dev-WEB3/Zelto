@@ -39,7 +39,10 @@
     "m7:testnet": "bun run scripts/m7-e2e.ts --testnet",
     "test:local:m8a": "bun run scripts/m8a-e2e.ts --local",
     "m8a:testnet": "bun run scripts/m8a-e2e.ts --testnet",
-    "m8a:manual": "bun run scripts/m8a-e2e.ts --local --manual"
+    "m8a:manual": "bun run scripts/m8a-e2e.ts --local --manual",
+    "test:local:m8b": "bun run scripts/m8b-e2e.ts --local",
+    "m8b:testnet": "bun run scripts/m8b-e2e.ts --testnet",
+    "deploy:validator2": "bun run scripts/deploy-validator2.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

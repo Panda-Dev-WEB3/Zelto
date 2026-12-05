@@ -21,9 +21,17 @@ export type ApiServices = {
   cardEmailDomain: string;
   /** Enables the test-USDC faucet. */
   testnet: boolean;
+  /** The keeper's session-key secret (>= 32 bytes): auto-reload installs need the derived session key address. */
+  keeperSecret?: Uint8Array;
 };
 
-export type Context = { auth: AuthConfig; account: Address | null; svc?: ApiServices };
+export type Context = {
+  auth: AuthConfig;
+  account: Address | null;
+  /** Credential id of the passkey the session signed in with (null: SIWE session or none). */
+  passkey?: string | null;
+  svc?: ApiServices;
+};
 
 export const t = initTRPC.context<Context>().create();
 

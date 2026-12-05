@@ -1,7 +1,7 @@
 // Checks for the dashboard's view model (src/dashboard/model.js): money precision, API data -> view state,
 // cashback claimability, filtering and CSV. Run by `bun run check` after the build.
 import assert from 'node:assert/strict';
-import {activityFrom,amount,claimable,csv,decimalToCents,ordersFrom,rowsFor,unitsToCents,viewState} from '../src/dashboard/model.js';
+import {activityFrom,amount,claimable,csv,decimalToCents,ordersFrom,rowsFor,rulesInput,unitsToCents,viewState,zeltoNumber} from '../src/dashboard/model.js';
 
 // amounts typed by the user
 assert.equal(amount('12.5'),'12.50');assert.equal(amount(' 0.01 '),'0.01');assert.equal(amount('100'),'100.00');
@@ -44,4 +44,20 @@ assert.deepEqual(rowsFor(activity).map(a=>a.id),['reload-2','cashback-3','card-9
 assert.equal(rowsFor(activity,'','All',iso(now).slice(0,7)).length,5);assert.equal(rowsFor(activity,'','All','2020-01').length,0);
 const out=csv(rowsFor(activity));assert.ok(out.includes(`"'=HYPERLINK(""x"")"`));assert.ok(out.includes('"-20.19"'));assert.ok(out.startsWith('﻿Date,'));
 assert.ok(csv([{date:'d',id:'i',type:'Card',label:'-cmd',amount:1,fee:0,status:'x'}]).includes(`"'-cmd"`));
-console.log('Dashboard checks passed: amount input, unit rounding, API history -> activity and orders, cashback claimability, view state, filtering, CSV.');
+// M8b: payments in activity, Zelto numbers, auto-reload form limits, optional state defaults
+const pays=activityFrom([
+ {id:'pay-1',type:'paid',at:iso(now),status:'settled',amount:'-5.000000',fee:'0',tx:'0x1',counterparty:12345674},
+ {id:'pay-2',type:'received',at:iso(now),status:'settled',amount:'2.500000',fee:'0',tx:'0x2',counterparty:null},
+]);
+assert.deepEqual(pays.map(a=>[a.type,a.label,a.amount]),[['Payment','Paid 1234 5674',-500],['Payment','Received from a Zelto account',250]]);
+assert.equal(rowsFor(pays,'','Payment').length,2);
+assert.equal(zeltoNumber('12345674'),'1234 5674');assert.equal(zeltoNumber(12345674),'1234 5674');assert.equal(zeltoNumber(null),'');
+const limits={minReload:'5',perReload:'500',perAccountDay:'1000',maxTarget:'10000',maxDays:90};
+const rules={floor:'50',target:'150',maxPerReload:'150',dailyCap:'300',days:'90'};
+assert.deepEqual(rulesInput(rules,limits),{floor:'50.00',target:'150.00',maxPerReload:'150.00',dailyCap:'300.00',days:90});
+for(const bad of [{target:'50'},{target:'10000.01'},{maxPerReload:'4.99'},{maxPerReload:'500.01',dailyCap:'900'},{dailyCap:'100'},{dailyCap:'1000.01'},{days:'0'},{days:'91'},{days:'1.5'},{floor:'-1'}])
+ assert.throws(()=>rulesInput({...rules,...bad},limits),undefined,JSON.stringify(bad));
+const bare=viewState({account:{},balance:{usdc:'0',cardCents:null,pendingReloads:'0',frozen:false},card:null,history:[],epochs:[]},now);
+assert.equal(bare.autoreload,null);assert.deepEqual(bare.passkeys,{passkeys:[],canAdd:false,available:false});assert.deepEqual(bare.months,[]);
+
+console.log('Dashboard checks passed: amount input, unit rounding, API history -> activity and orders, cashback claimability, view state, filtering, CSV, payments, Zelto numbers, auto-reload limits.');

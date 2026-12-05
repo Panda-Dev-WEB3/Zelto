@@ -99,16 +99,20 @@ export async function verifySignIn(
 /** Longest a session can be kept alive by refreshing, counted from the passkey sign-in. */
 export const SESSION_MAX_S = 12 * 60 * 60;
 
-/** A 15-minute session JWT for `address`; `authAt` (unix s) is when the user last proved control with a key. */
+/**
+ * A 15-minute session JWT for `address`; `authAt` (unix s) is when the user last proved control with a key, and
+ * `passkey` the credential id that signed in (ops are built for that passkey's validator).
+ */
 export async function issueSession(
   cfg: AuthConfig,
   address: Address,
   authAt?: number,
+  passkey?: string,
 ): Promise<{ token: string; address: Address; expiresAt: Date }> {
   const now = cfg.now?.() ?? new Date();
   const nowS = Math.floor(now.getTime() / 1000);
   const expiresAt = new Date(now.getTime() + SESSION_TTL_S * 1000);
-  const token = await new SignJWT({ auth_at: authAt ?? nowS })
+  const token = await new SignJWT({ auth_at: authAt ?? nowS, ...(passkey ? { cid: passkey } : {}) })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(getAddress(address))
     .setIssuer(ISSUER)
@@ -121,7 +125,7 @@ export async function issueSession(
 
 /** A fresh 15-minute token for a still-valid one, up to SESSION_MAX_S after the original sign-in. */
 export async function refreshSession(cfg: AuthConfig, token: string) {
-  let payload: { sub?: string; auth_at?: unknown };
+  let payload: { sub?: string; auth_at?: unknown; cid?: unknown };
   try {
     ({ payload } = await jwtVerify(token, cfg.jwtSecret, {
       issuer: ISSUER,
@@ -135,11 +139,24 @@ export async function refreshSession(cfg: AuthConfig, token: string) {
   const authAt = typeof payload.auth_at === 'number' ? payload.auth_at : 0;
   const nowS = Math.floor((cfg.now?.() ?? new Date()).getTime() / 1000);
   if (!payload.sub || nowS - authAt >= SESSION_MAX_S) throw new AuthError('sign in again');
-  return issueSession(cfg, getAddress(payload.sub), authAt);
+  return issueSession(
+    cfg,
+    getAddress(payload.sub),
+    authAt,
+    typeof payload.cid === 'string' ? payload.cid : undefined,
+  );
 }
 
 /** Returns the session's account address, or null for a missing, invalid or expired token. */
 export async function sessionAccount(cfg: AuthConfig, authorization: string | null): Promise<Address | null> {
+  return (await sessionOf(cfg, authorization))?.account ?? null;
+}
+
+/** The session's account and the passkey credential id it signed in with (null for SIWE sessions). */
+export async function sessionOf(
+  cfg: AuthConfig,
+  authorization: string | null,
+): Promise<{ account: Address; passkey: string | null } | null> {
   const token = authorization?.match(/^Bearer (.+)$/)?.[1];
   if (!token) return null;
   try {
@@ -149,7 +166,11 @@ export async function sessionAccount(cfg: AuthConfig, authorization: string | nu
       algorithms: ['HS256'],
       currentDate: cfg.now?.(),
     });
-    return payload.sub ? getAddress(payload.sub) : null;
+    if (!payload.sub) return null;
+    return {
+      account: getAddress(payload.sub),
+      passkey: typeof payload.cid === 'string' ? payload.cid : null,
+    };
   } catch {
     return null;
   }
