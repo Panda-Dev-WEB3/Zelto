@@ -1,18 +1,13 @@
-import { initTRPC, TRPCError } from '@trpc/server';
+import { TRPCError } from '@trpc/server';
 import { accounts, cashbackClaims, cashbackEpochs, cashbackLeaves, cashbackRuns } from '@zelto/db';
 import { and, desc, eq } from 'drizzle-orm';
 import { type Address, isAddress, isHex, parseUnits } from 'viem';
 import { z } from 'zod';
-import { type AuthConfig, AuthError, createChallenge, verifySignIn } from './auth';
+import { AuthError, createChallenge, verifySignIn } from './auth';
+import { authed, t } from './trpc';
+import { cardRouter, opsRouter, passkeyAuthRouter, reloadRouter, webRouters } from './webapp';
 
-export type Context = { auth: AuthConfig; account: Address | null };
-
-const t = initTRPC.context<Context>().create();
-
-const authed = t.procedure.use(({ ctx, next }) => {
-  if (!ctx.account) throw new TRPCError({ code: 'UNAUTHORIZED' });
-  return next({ ctx: { ...ctx, account: ctx.account } });
-});
+export type { Context } from './trpc';
 
 const address = z.string().refine((v) => isAddress(v), 'not an address');
 const hex = z.string().refine((v) => isHex(v), 'not hex');
@@ -37,6 +32,7 @@ export const appRouter = t.router({
           .then((s) => ({ token: s.token, address: s.address, expiresAt: s.expiresAt.toISOString() }))
           .catch(unauthorized),
       ),
+    ...passkeyAuthRouter,
   }),
   account: t.router({
     get: authed.query(async ({ ctx }) => {
@@ -44,7 +40,11 @@ export const appRouter = t.router({
       if (!a) throw new TRPCError({ code: 'NOT_FOUND' });
       return { address: a.address, number: a.number, tier: a.tier, frozen: a.frozen };
     }),
+    ...webRouters,
   }),
+  card: cardRouter,
+  reload: reloadRouter,
+  ops: opsRouter,
   cashback: t.router({
     /**
      * Published weekly epochs, newest first, with this account's share. `status` is the on-chain state once the

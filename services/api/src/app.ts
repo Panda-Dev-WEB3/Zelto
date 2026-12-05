@@ -3,10 +3,13 @@ import { ingestIzipayWebhook } from '@zelto/filler';
 import { Hono } from 'hono';
 import { type AuthConfig, sessionAccount } from './auth';
 import { appRouter } from './router';
+import type { ApiServices } from './trpc';
 
 export type AppOptions = {
   /** izipay webhook secret; enables POST /webhooks/izipay when set. */
   izipayWebhookSecret?: string;
+  /** Chain, bundler and card supplier for the web-app procedures (M8a); without them those answer PRECONDITION_FAILED. */
+  services?: ApiServices;
 };
 
 /** The HTTP app: tRPC under /trpc, the supplier webhook, and /health. */
@@ -21,7 +24,10 @@ export function createApp(auth: AuthConfig, opts: AppOptions = {}) {
       createContext: async ({ req }) => ({
         auth,
         account: await sessionAccount(auth, req.headers.get('authorization')),
+        svc: opts.services,
       }),
+      // Account data and card details must never sit in a cache.
+      responseMeta: () => ({ headers: new Headers({ 'cache-control': 'no-store' }) }),
     }),
   );
   const secret = opts.izipayWebhookSecret;

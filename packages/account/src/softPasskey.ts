@@ -111,3 +111,14 @@ export function toSoftWebAuthnKey(
     signMessageCallback: callback,
   };
 }
+
+/** A browser-shaped assertion (DER signature, as navigator.credentials.get returns it) from a software passkey. */
+export function softAssertion(data: SoftPasskeyData, challenge: Uint8Array, signCount = 1) {
+  const a = buildAssertion(data, challenge, signCount);
+  return {
+    credentialId: data.credentialId,
+    authenticatorData: bytesToHex(a.authenticatorData),
+    clientDataJSON: a.clientDataJSON,
+    signature: bytesToHex(new p256.Signature(a.r, a.s).toBytes('der')),
+  };
+}

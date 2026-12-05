@@ -1,0 +1,84 @@
+// View model: API data -> what the dashboard renders. Pure functions only (checked by scripts/dashboard-check.mjs).
+// Display amounts are integer USDC cents; on-chain amounts stay exact (6-decimal base units, as strings or bigint).
+
+export const money = cents => (cents / 100).toLocaleString('en-US', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+
+/** "12.5" -> "12.50" after checking: up to two decimals, above zero. Throws a user-facing message otherwise. */
+export function amount(value) {
+  const v = String(value).trim();
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(v)) throw Error('Enter an amount with up to two decimal places.');
+  const cents = Number(v.split('.')[0]) * 100 + Number((v.split('.')[1] ?? '').padEnd(2, '0'));
+  if (!Number.isSafeInteger(cents) || cents <= 0) throw Error('Enter an amount greater than zero.');
+  return (cents / 100).toFixed(2);
+}
+
+/** USDC base units (6 decimals, string or bigint) -> whole cents, rounded down (never shows more than there is). */
+export const unitsToCents = units => Number(BigInt(units) / 10000n);
+/** "12.340000" (USDC decimal string) -> cents, rounded down. */
+export const decimalToCents = d => {
+  const neg = String(d).startsWith('-');
+  const [w, f = ''] = String(d).replace('-', '').split('.');
+  const c = Number(w) * 100 + Number(f.padEnd(2, '0').slice(0, 2));
+  return neg ? -c : c;
+};
+
+/** Cashback epochs this account can claim now: posted on chain, challenge window over, not expired, not claimed. */
+export function claimable(epochs, now = Date.now()) {
+  return epochs.filter(e => e.mine && !e.claimed && e.status === 'posted' && e.claimableAt && Date.parse(e.claimableAt) <= now && Date.parse(e.expiresAt) > now);
+}
+
+const STATUS = {open: 'Pending', filled: 'Filled', refunded: 'Refunded'};
+
+/** API history items -> activity rows the dashboard lists. */
+export function activityFrom(history) {
+  return history.map(h => {
+    if (h.type === 'reload') {
+      const total = decimalToCents(h.amount) + decimalToCents(h.fee);
+      return {id: h.id, type: 'Reload', label: h.auto ? 'Automatic card reload' : 'Card reload', amount: -total, fee: decimalToCents(h.fee), status: STATUS[h.status] ?? h.status, date: h.at, orderId: h.orderId, deadline: h.deadline, tx: h.tx};
+    }
+    if (h.type === 'cashback') return {id: h.id, type: 'Cashback', label: 'Weekly cashback claimed', amount: decimalToCents(h.amount), fee: 0, status: 'Completed', date: h.at, tx: h.tx};
+    const credit = !String(h.amount).startsWith('-');
+    return {id: h.id, type: 'Card', label: h.merchant || (credit ? 'Card credit' : 'Card purchase'), amount: decimalToCents(h.amount), fee: 0, status: h.status === 'success' ? 'Completed' : h.status, date: h.at, card: true};
+  });
+}
+
+/** Reloads with their refund deadline (refundable once it has passed). `amount` is the total taken, fee included. */
+export const ordersFrom = activity => activity.filter(a => a.type === 'Reload').map(a => ({id: a.orderId, amount: -a.amount, fee: a.fee, status: a.status, deadline: Date.parse(a.deadline), created: Date.parse(a.date), auto: a.label.startsWith('Automatic')}));
+
+/** Everything the views render, from the API's answers. Time is the chain's (balance.chainTime) when known. */
+export function viewState({account, balance, card, history, epochs}, fallbackNow = Date.now()) {
+  const now = balance.chainTime ? Date.parse(balance.chainTime) : fallbackNow;
+  const activity = activityFrom(history);
+  const open = claimable(epochs, now);
+  return {
+    now,
+    address: account.address,
+    number: account.number,
+    tier: account.tier,
+    frozen: balance.frozen,
+    balance: unitsToCents(balance.usdc),
+    card: balance.cardCents === null ? null : Number(balance.cardCents),
+    pendingReloads: unitsToCents(balance.pendingReloads),
+    cardInfo: card,
+    rewards: open.reduce((n, e) => n + decimalToCents(e.mine.amount), 0),
+    claimable: open,
+    epochs,
+    activity,
+    orders: ordersFrom(activity),
+  };
+}
+
+export const ACTIVITY_TYPES = ['All', 'Reload', 'Card', 'Cashback'];
+
+export function rowsFor(activity, query = '', type = 'All', month = '') {
+  return [...activity].sort((a, b) => b.date.localeCompare(a.date)).filter(e => (type === 'All' || e.type === type) && (!month || e.date.startsWith(month)) && (`${e.label} ${e.id} ${e.type} ${e.status}`).toLowerCase().includes(query.toLowerCase()));
+}
+
+/** CSV with formula injection neutralised (a leading = + @ or a non-numeric -). */
+export function csv(rows) {
+  const safe = x => '"' + String(x).replace(/^[=+@]|^-(?![0-9])/, "'$&").replaceAll('"', '""') + '"';
+  return '﻿Date,Reference,Type,Description,Amount USDC,Fee USDC,Status\r\n' + rows.map(e => [e.date, e.id, e.type, e.label, (e.amount / 100).toFixed(2), (e.fee / 100).toFixed(2), e.status].map(safe).join(',')).join('\r\n');
+}
+
+/** Short form of an address for display. */
+export const shortAddress = a => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : '');

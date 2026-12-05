@@ -519,3 +519,12 @@
 
 .w2__popGo svg { width: 16px; height: 16px; }
 .w2__popGo:hover { transform: scale(1.09) rotate(90deg); background: var(--accent-500); color: #fff; }
+
+/* Onboarding and sign-in (M8a) */
+.onboarding .w2 { min-height: 100vh; display: flex; flex-direction: column; }
+.onboarding .w2__top { justify-content: flex-start; }
+.onboarding-card { max-width: 560px; margin: 8vh auto 0; display: grid; gap: 16px; }
+.onboarding-card:hover { transform: none; }
+.onboarding-card h1 { margin: 0; font-size: clamp(2rem, 4vw, 2.8rem); line-height: 1.05; letter-spacing: -0.02em; }
+.onboarding-card p { margin: 0; }
+.onboarding-card .button-row { display: flex; flex-wrap: wrap; gap: 12px; }

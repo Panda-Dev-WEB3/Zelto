@@ -192,7 +192,8 @@ As built in M7 (`services/cashback`): eligible spend = settled USD purchases min
 | M5 | `card-adapter` (izipay) against the sandbox (ported izipay mock) + `filler` + refund keeper | End-to-end reload on the sandbox, refund path proven (`bun run m5:testnet`) |
 | M6 | `AutoReloadPolicy` + `SessionKeySigner` + keeper | Session key cannot call anything but `open` to the user's own card (`bun run m6:testnet`: 15+ other uses refused at validation) |
 | M7 | Cashback engine + claim calls (claim button wired in M8) | Simulated week pays the right leaves, pro-rata scaling tested (`bun run m7:testnet`: three accounts at real tiers 0/2/3, second epoch at 50% scale, proofs checked against the chain) |
-| M8 | Web app: onboarding, card, reload, auto-reload, freeze, pay-a-user, statements | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |
+| M8a | Web app wired to the API: passkey onboarding and sign-in, balance and activity, card issue/details/freeze (Zelto-side: reloads and auto-reload stop; the card balance stays spendable), reload + refund, cashback claim | `bun run test:local:m8a` in CI (Chromium + virtual passkey, tampered op refused before signing), real passkey in desktop Chrome, `bun run m8a:testnet` |
+| M8b | Auto-reload rules UI, pay-a-user, statements, HTTPS hosting | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |
 | M9 | Risk service, geofence, status page, provider B stub | Chaos and admin-path tests pass |
 | M10 | Mainnet deploy (fresh deployer, fresh multisig), closed beta | 100 accounts, every fill reviewed for 7 days |
 

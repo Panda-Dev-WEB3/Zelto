@@ -1,0 +1,41 @@
+import { initTRPC, TRPCError } from '@trpc/server';
+import type { Bundler } from '@zelto/account';
+import type { IzipayClient } from '@zelto/cards';
+import type { ZeltoDeployment } from '@zelto/chain';
+import type { InvoicePayer } from '@zelto/filler';
+import type { Address, Chain, PublicClient, Transport } from 'viem';
+import type { AuthConfig } from './auth';
+
+/** What the web-app procedures need beyond auth: the chain, the bundler, the card supplier. */
+export type ApiServices = {
+  publicClient: PublicClient<Transport, Chain>;
+  bundler: Bundler;
+  deployment: ZeltoDeployment;
+  /** RIP-7212 present on this chain (the validator then verifies P-256 through the precompile). */
+  usePrecompiled: boolean;
+  /** WebAuthn relying party: rpId and the exact origins allowed in clientDataJSON. */
+  webauthn: { rpId: string; origins: readonly string[] };
+  izipay: IzipayClient;
+  payer: InvoicePayer;
+  /** izipay needs a cardholder email: cards get `<account id>@<domain>`. */
+  cardEmailDomain: string;
+  /** Enables the test-USDC faucet. */
+  testnet: boolean;
+};
+
+export type Context = { auth: AuthConfig; account: Address | null; svc?: ApiServices };
+
+export const t = initTRPC.context<Context>().create();
+
+export const authed = t.procedure.use(({ ctx, next }) => {
+  if (!ctx.account) throw new TRPCError({ code: 'UNAUTHORIZED' });
+  return next({ ctx: { ...ctx, account: ctx.account } });
+});
+
+const needSvc = <C extends Context>(ctx: C) => {
+  if (!ctx.svc)
+    throw new TRPCError({ code: 'PRECONDITION_FAILED', message: 'web app services not configured' });
+  return { ...ctx, svc: ctx.svc };
+};
+export const withSvc = t.procedure.use(({ ctx, next }) => next({ ctx: needSvc(ctx) }));
+export const authedSvc = authed.use(({ ctx, next }) => next({ ctx: needSvc(ctx) }));

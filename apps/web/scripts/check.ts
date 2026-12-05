@@ -88,13 +88,16 @@ const copySources: [string, string][] = [
   ...files
     .filter((f) => f.endsWith('.html'))
     .map((f) => [rel(f), visibleText(readFileSync(f, 'utf8'))] as [string, string]),
-  ...['src/dashboard/app.jsx', 'src/dashboard/store.js'].map(
-    (f) =>
-      [f, readFileSync(join(root, f), 'utf8').replace(/className=(?:"[^"]*"|\{[^}]*\})/g, '')] as [
-        string,
-        string,
-      ],
-  ),
+  ...readdirSync(join(root, 'src/dashboard'))
+    .filter((f) => /\.(jsx?|mjs)$/.test(f))
+    .map((f) => `src/dashboard/${f}`)
+    .map(
+      (f) =>
+        [f, readFileSync(join(root, f), 'utf8').replace(/className=(?:"[^"]*"|\{[^}]*\})/g, '')] as [
+          string,
+          string,
+        ],
+    ),
 ];
 for (const [name, text] of copySources) {
   for (const re of NEVER_SAY) {

@@ -11,7 +11,10 @@
   },
   "dependencies": {
     "@trpc/server": "11.35.1",
+    "@zelto/account": "workspace:*",
+    "@zelto/cards": "workspace:*",
     "@zelto/chain": "workspace:*",
+    "@zelto/client": "workspace:*",
     "@zelto/db": "workspace:*",
     "@zelto/filler": "workspace:*",
     "drizzle-orm": "0.45.4",

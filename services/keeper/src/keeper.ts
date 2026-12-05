@@ -108,6 +108,12 @@ export class Keeper {
     const out: Decision[] = [];
     for (const { p, a, c } of rows) {
       let d: Decision;
+      if (a.frozen) {
+        // Zelto-side freeze: no automatic reloads while frozen (the permission is also removed when the user signs).
+        await this.record(p.accountId, 'skip: account frozen');
+        out.push({ account: a.address, decision: 'skip: account frozen' });
+        continue;
+      }
       try {
         d = await this.evaluate(p, a.address as Address, c);
       } catch (e) {

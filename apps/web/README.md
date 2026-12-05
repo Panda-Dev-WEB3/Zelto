@@ -3,9 +3,9 @@
 The Zelto website: marketing pages plus the `/dashboard` app.
 
 ```sh
-bun run web:dev     # build the dashboard, serve http://127.0.0.1:4178 (PORT=... to change)
-bun run web:build   # bundle src/dashboard -> site/dashboard/app.js + app.css
-bun run web:check   # build + site check + dashboard logic checks (CI runs this)
+bun run web:dev     # build the dashboard, serve http://localhost:4178 (PORT=...), /trpc proxied to API_URL (default :8787)
+bun run web:build   # bundle src/dashboard -> site/dashboard/app.js + app.css (ZELTO_DEPLOYMENT=... picks the contracts)
+bun run web:check   # build + site check + dashboard view-model checks (CI runs this)
 ```
 
 ## Layout
@@ -17,8 +17,8 @@ bun run web:check   # build + site check + dashboard logic checks (CI runs this)
 | `site/zelto.js`, `site/zelto.css` | Zelto behaviour layered on the pages: fixed navigation, extra sections, social "coming soon" dialogs, page titles, and a capture-phase submit blocker so no form on the marketing site sends anything. |
 | `site/sections/` | Two same-origin iframe sections (era dial, segment stack). They must stay same-origin for resize messaging. |
 | `site/fonts/` | Every font is self-hosted: Inter, Baskervville, Geist, Red Hat Mono, Sora, Instrument Sans and League Gothic, all from Fontsource under the SIL OFL 1.1 (`fonts/licenses/`). |
-| `src/dashboard/` | Dashboard source (React 19). `store.js` is the browser-local state adapter that the backend integration replaces (see `HANDOFF.md`). |
-| `scripts/` | `build-dashboard.ts` (Bun bundler), `serve.ts` (local preview, 127.0.0.1 only), `check.ts` (site checks), `dashboard-check.mjs` (state-logic checks). |
+| `src/dashboard/` | Dashboard source (React 19): `app.jsx` (shell, data, actions), `views.jsx`, `dialog.jsx`, `onboarding.jsx`, `model.js` (API data → view state), `api.js` (tRPC over fetch), `session.js` (passkey sign-in, sliding session), `sign.js` (check, sign, submit an operation), `config.js` (chain + contracts compiled in). |
+| `scripts/` | `build-dashboard.ts` (Bun bundler; defines `ZELTO_CONFIG` from the deployment JSON), `serve.ts` (local preview on 127.0.0.1 with the `/trpc` proxy), `check.ts` (site checks), `dashboard-check.mjs` (view-model checks). |
 | `assets/stock-manifest.json` | Provenance of the Pexels photos used: IDs, licence and checksums. |
 
 The original photos and brand renders (about 335 MB) are not in git. The site only ships resized derivatives. Pexels' licence doesn't allow redistributing unmodified originals as standalone stock.
@@ -29,14 +29,12 @@ The original photos and brand renders (about 335 MB) are not in git. The site on
 - Every `/assets`, `/fonts`, `/modules` and `/sections` reference resolves to a file.
 - No leftover builder or template markers.
 - Public copy avoids the spec's "never say" list (`docs/spec/overview.md` §9).
-- Dashboard logic: money precision, funds conservation, reload fill/refund exclusivity and deadlines, duplicate prevention, freeze and revocation, auto-reload limits, rewards, and CSV escaping.
+- Dashboard view model: amount input, base-unit rounding (never up), API history → activity and orders, cashback claimability, filtering, and CSV escaping.
+
+The full flow runs in a real browser in CI: `bun run test:local:m8a` (root) drives the built dashboard in headless Chromium with a virtual passkey against the chain, API, filler, indexer and izipay mock.
 
 ## Not production-ready yet
 
-`/dashboard` runs on browser-local fixtures:
-- sample balances and history;
-- a fixed card number, expiry and CVV in JSX;
-- a 4.5 s timer that "fills" reloads;
-- a browser-side auto-reload keeper.
+`/dashboard` talks to the API (M8a): passkey onboarding and sign-in, balances and activity, card issue, card details, reload and refund, freeze, cashback claim, and the test-USDC faucet. Every money-moving operation is built by the API, checked in the browser against the contract addresses compiled into the bundle, and signed with the passkey.
 
-Its copy is written as the final product, so **don't host `/dashboard` publicly until it's wired to the real backend**. `HANDOFF.md` maps each UI action to the API procedures and contracts that replace the fixtures.
+Still to come (M8b): auto-reload rules, pay-a-user, statements, passkey and guardian management (these show "Coming soon"), HTTPS hosting with the API on the same origin, Lighthouse ≥ 90, and the iOS / Android / desktop passkey matrix. Passkeys need a domain: open the preview as `http://localhost:4178`, not `127.0.0.1`. Don't host `/dashboard` publicly before M8b.

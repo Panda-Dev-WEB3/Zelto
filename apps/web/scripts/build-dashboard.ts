@@ -5,6 +5,18 @@
 import { join } from 'node:path';
 
 const root = join(import.meta.dir, '..');
+// Chain and contracts the operation check compares against (src/dashboard/config.js). ZELTO_DEPLOYMENT picks the
+// deployment JSON (default: the recorded Robinhood testnet deployment); ZELTO_CHAIN_NAME and ZELTO_TESTNET label it.
+const deploymentFile = process.env.ZELTO_DEPLOYMENT ?? join(root, '../../contracts/deployments/46630.json');
+const d = (await Bun.file(deploymentFile).json()) as Record<string, string | number>;
+for (const k of ['chainId', 'usdc', 'reloadEscrow', 'cashbackDistributor'])
+  if (!d[k]) throw new Error(`${deploymentFile}: missing ${k}`);
+const config = {
+  chainId: Number(d.chainId),
+  chainName: process.env.ZELTO_CHAIN_NAME ?? (d.chainId === 46630 ? 'Robinhood testnet' : 'Elysium'),
+  testnet: (process.env.ZELTO_TESTNET ?? (d.chainId === 46630 ? '1' : '0')) === '1',
+  contracts: { usdc: d.usdc, reloadEscrow: d.reloadEscrow, cashbackDistributor: d.cashbackDistributor },
+};
 const result = await Bun.build({
   entrypoints: [join(root, 'src/dashboard/app.jsx')],
   outdir: join(root, 'site/dashboard'),
@@ -14,11 +26,12 @@ const result = await Bun.build({
   minify: true,
   // The CSS points at site files by absolute URL (/assets/...); they are served, not bundled.
   external: ['/assets/*'],
-  define: { 'process.env.NODE_ENV': '"production"' },
+  define: { 'process.env.NODE_ENV': '"production"', ZELTO_CONFIG: JSON.stringify(config) },
 });
 if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
+console.log(`[web] chain ${config.chainId} (${config.chainName}${config.testnet ? ', testnet' : ''})`);
 for (const out of result.outputs)
   console.log(`[web] built ${out.path.replace(root, 'apps/web')} (${out.size} bytes)`);

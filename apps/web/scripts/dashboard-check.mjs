@@ -1,23 +1,47 @@
+// Checks for the dashboard's view model (src/dashboard/model.js): money precision, API data -> view state,
+// cashback claimability, filtering and CSV. Run by `bun run check` after the build.
 import assert from 'node:assert/strict';
-import {initialState,transact,automaticReload,amount,SELF,rowsFor,csv} from '../src/dashboard/store.js';
-const now=1796356800000;let s=initialState(now);const start=s.balance;
-assert.throws(()=>amount('-1'));assert.throws(()=>amount('1.001'));assert.throws(()=>amount('NaN'));assert.equal(amount('0.01'),1);
-assert.throws(()=>transact(s,{type:'pay',to:SELF,amount:'1'},now),/other than/);
-assert.throws(()=>transact(s,{type:'pay',to:'00000000',amount:'1'},now),/No Zelto/);
-assert.throws(()=>transact(s,{type:'pay',to:'72910483',amount:'99999'},now),/too low/);
-s=transact(s,{type:'pay',to:'72910483',amount:'25.25'},now).state;assert.equal(s.balance,start-2525);
-const before=s.balance,card=s.card;s=transact(s,{type:'reload',amount:'100'},now).state;const order=s.orders[0];assert.equal(s.balance,before-10150);assert.equal(s.card,card);assert.equal(order.deadline,now+900000);
-assert.throws(()=>transact(s,{type:'refund',id:order.id},now+899999),/15-minute/);
-const filled=transact(s,{type:'settle',id:order.id},now+5000).state;assert.equal(filled.card,card+10000);assert.equal(filled.balance,s.balance);assert.throws(()=>transact(filled,{type:'settle',id:order.id},now+6000),/already/);
-s=transact(s,{type:'refund',id:order.id},now+900001).state;assert.equal(s.balance,before);assert.equal(s.card,card);assert.throws(()=>transact(s,{type:'refund',id:order.id},now+900002),/already/);
-const rules={floor:50,target:150,daily:250,maximum:150,days:30};s=transact(s,{type:'rules',rules,enabled:true},now).state;assert.equal(s.auto,true);s=transact(s,{type:'freeze'},now).state;assert.equal(s.frozen,true);assert.equal(s.auto,false);assert.equal(s.expires,0);assert.throws(()=>transact(s,{type:'reload',amount:'10'},now),/Unfreeze/);s=transact(s,{type:'unfreeze'},now).state;assert.equal(s.auto,false);
-assert.throws(()=>transact(s,{type:'rules',rules:{...rules,days:91},enabled:true},now),/90/);assert.throws(()=>transact(s,{type:'rules',rules:{...rules,target:25},enabled:true},now),/above/);assert.throws(()=>transact(s,{type:'rules',rules:{...rules,maximum:300},enabled:true},now),/daily/);
-const prev=s.balance,reward=s.rewards;s=transact(s,{type:'claim'},now).state;assert.equal(s.balance,prev+reward);assert.equal(s.rewards,0);assert.throws(()=>transact(s,{type:'claim'},now),/no cashback/);
-assert.throws(()=>transact(s,{type:'remove-passkey',name:'This device'},now),/at least/);s=transact(s,{type:'passkey',name:'My laptop'},now).state;assert.equal(s.passkeys.length,2);assert.throws(()=>transact(s,{type:'guardian',value:'bad'},now),/valid/);
-assert.ok(rowsFor(s,'Alex').length);assert.equal(rowsFor(s,'neverexists').length,0);assert.ok(csv(rowsFor(s,'','Payment')).includes('25.25'));assert.ok(csv([{date:'now',id:'id',type:'Payment',label:'=BAD',amount:1,fee:0,status:'Completed'}]).includes("'=BAD"));
-assert.deepEqual(JSON.parse(JSON.stringify(s)),s);console.log('Dashboard checks passed: money precision, funds conservation, reload fill/refund, deadlines, duplicate prevention, freeze/revocation, rules, rewards, access controls, filtering, and CSV.');
+import {activityFrom,amount,claimable,csv,decimalToCents,ordersFrom,rowsFor,unitsToCents,viewState} from '../src/dashboard/model.js';
 
-let auto=initialState(now);auto=transact(auto,{type:"rules",rules:{floor:150,target:200,daily:100,maximum:80,days:1},enabled:true},now).state;
-const autoResult=automaticReload(auto,now+1);assert.equal(autoResult.state.orders[0].amount,7125);assert.equal(autoResult.state.orders[0].automatic,true);assert.equal(automaticReload(autoResult.state,now+2),null);
-const autoFilled=transact(autoResult.state,{type:"settle",id:autoResult.state.orders[0].id},now+5000).state;assert.equal(autoFilled.card,20000);assert.equal(automaticReload(autoFilled,now+6000),null);autoFilled.card=0;assert.equal(automaticReload(autoFilled,now+7000).state.orders[0].amount,2875);assert.equal(automaticReload(autoFilled,now+86400001).state.auto,false);
-console.log("Automatic reload checks passed: balance floor, target, per-order limit, daily cap, pending-order exclusion, and permission expiry.");
+// amounts typed by the user
+assert.equal(amount('12.5'),'12.50');assert.equal(amount(' 0.01 '),'0.01');assert.equal(amount('100'),'100.00');
+for(const bad of ['-1','1.001','NaN','','0','0.00','1e3','12,50','99999999'])assert.throws(()=>amount(bad),undefined,bad);
+
+// on-chain units and API decimals never round up
+assert.equal(unitsToCents('20190000'),2019);assert.equal(unitsToCents(19999n),1);assert.equal(unitsToCents('9999'),0);
+assert.equal(decimalToCents('12.349999'),1234);assert.equal(decimalToCents('-3.50'),-350);assert.equal(decimalToCents('7'),700);
+
+const now=Date.parse('2026-12-05T12:00:00Z'),iso=ms=>new Date(ms).toISOString(),H=3600000;
+const history=[
+ {id:'reload-2',type:'reload',at:iso(now-H),status:'open',amount:'20.000000',fee:'0.190000',orderId:'2',deadline:iso(now-H+900000),tx:'0xab',auto:false},
+ {id:'reload-1',type:'reload',at:iso(now-5*H),status:'filled',amount:'10.000000',fee:'0.120000',orderId:'1',deadline:iso(now-5*H+900000),tx:'0xcd',auto:true},
+ {id:'cashback-3',type:'cashback',at:iso(now-2*H),status:'claimed',amount:'1.250000',fee:'0',orderId:null,deadline:null,tx:'0xef',auto:false},
+ {id:'card-9',type:'card',at:iso(now-3*H),status:'success',amount:'-4.20',fee:'0',orderId:null,deadline:null,tx:null,auto:false,merchant:'=HYPERLINK("x")',kind:'purchase'},
+ {id:'card-8',type:'card',at:iso(now-4*H),status:'success',amount:'10.00',fee:'0',orderId:null,deadline:null,tx:null,auto:false,merchant:null,kind:'topup'},
+];
+const activity=activityFrom(history);
+assert.deepEqual(activity.map(a=>[a.type,a.amount,a.fee,a.status]),[['Reload',-2019,19,'Pending'],['Reload',-1012,12,'Filled'],['Cashback',125,0,'Completed'],['Card',-420,0,'Completed'],['Card',1000,0,'Completed']]);
+assert.equal(activity[1].label,'Automatic card reload');assert.equal(activity[4].label,'Card credit');
+const orders=ordersFrom(activity);
+assert.deepEqual(orders.map(o=>[o.id,o.amount-o.fee,o.status,o.auto]),[['2',2000,'Pending',false],['1',1000,'Filled',true]]);
+assert.equal(orders[0].deadline,now-H+900000);
+
+// cashback: only posted, past the challenge window, not expired, not claimed, with a share for this account
+const ep=(epoch,o)=>({epoch,status:'posted',claimableAt:iso(now-H),expiresAt:iso(now+30*24*H),mine:{amount:'0.500000'},claimed:null,...o});
+const epochs=[ep('5'),ep('4',{claimableAt:iso(now+H)}),ep('3',{claimed:{amount:'1.25'}}),ep('2',{status:'vetoed'}),ep('1',{expiresAt:iso(now-1)}),ep('0',{mine:null}),ep('6',{status:'submitted',claimableAt:null,expiresAt:null}),ep('7',{mine:{amount:'0.250000'}})];
+assert.deepEqual(claimable(epochs,now).map(e=>e.epoch),['5','7']);
+
+const s=viewState({account:{address:'0x1111111111111111111111111111111111111111',number:'48271936',tier:2},balance:{usdc:'80000000',cardCents:'1580',pendingReloads:'20190000',frozen:false},card:{status:'issued',last4:'4242',cardRef:'0x01',frozen:false},history,epochs},now);
+assert.equal(s.balance,8000);assert.equal(s.card,1580);assert.equal(s.pendingReloads,2019);assert.equal(s.rewards,75);assert.equal(s.claimable.length,2);assert.equal(s.orders.length,2);
+assert.equal(viewState({account:{},balance:{usdc:'0',cardCents:null,pendingReloads:'0',frozen:true},card:null,history:[],epochs:[]},now).card,null);
+// the chain's clock wins over the device's: epoch 4 opens once the chain passes its claimableAt
+const ahead=viewState({account:{},balance:{usdc:'0',cardCents:null,pendingReloads:'0',frozen:false,chainTime:iso(now+2*H)},card:null,history:[],epochs},now);
+assert.deepEqual(ahead.claimable.map(e=>e.epoch),['5','4','7']);assert.equal(ahead.now,now+2*H);
+
+// filtering and CSV (formula injection neutralised)
+assert.equal(rowsFor(activity,'','Card').length,2);assert.equal(rowsFor(activity,'automatic').length,1);assert.equal(rowsFor(activity,'neverexists').length,0);
+assert.deepEqual(rowsFor(activity).map(a=>a.id),['reload-2','cashback-3','card-9','card-8','reload-1']);
+assert.equal(rowsFor(activity,'','All',iso(now).slice(0,7)).length,5);assert.equal(rowsFor(activity,'','All','2020-01').length,0);
+const out=csv(rowsFor(activity));assert.ok(out.includes(`"'=HYPERLINK(""x"")"`));assert.ok(out.includes('"-20.19"'));assert.ok(out.startsWith('﻿Date,'));
+assert.ok(csv([{date:'d',id:'i',type:'Card',label:'-cmd',amount:1,fee:0,status:'x'}]).includes(`"'-cmd"`));
+console.log('Dashboard checks passed: amount input, unit rounding, API history -> activity and orders, cashback claimability, view state, filtering, CSV.');

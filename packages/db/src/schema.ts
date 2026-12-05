@@ -311,3 +311,53 @@ export const autoreloadRuns = pgTable(
 
 /** Projection tables, in the order they are cleared before a rebuild (children first). */
 export const PROJECTION_TABLES = sql`fees, reload_orders, cashback_claims, cashback_epochs, stakes`;
+
+// ------------------------------------------------------------------ web app (M8a)
+
+/** Passkeys registered through the web app: an index from credential id to account, never a key Zelto can use. */
+export const passkeys = pgTable(
+  'passkeys',
+  {
+    credentialId: text('credential_id').primaryKey(), // base64url
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    pubX: text('pub_x').notNull(), // 0x-hex P-256 coordinates
+    pubY: text('pub_y').notNull(),
+    rpId: text('rp_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+  },
+  (t) => [index('passkeys_account_idx').on(t.accountId)],
+);
+
+/** Single-use WebAuthn challenges: sign-in (no account yet) or a step-up for card details (bound to an account). */
+export const passkeyChallenges = pgTable('passkey_challenges', {
+  nonce: text('nonce').primaryKey(), // base64url, the WebAuthn challenge
+  purpose: text('purpose', { enum: ['login', 'secrets'] }).notNull(),
+  accountId: uuid('account_id').references(() => accounts.id),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  usedAt: timestamp('used_at', { withTimezone: true }),
+});
+
+/** UserOperations built by the API for the browser to check and sign (5 min), then submitted once. */
+export const pendingOps = pgTable(
+  'pending_ops',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    kind: text('kind', { enum: ['reload', 'refund', 'claim', 'revoke', 'faucet'] }).notNull(),
+    userOpHash: text('user_op_hash').notNull().unique(),
+    /** The unsigned v0.7 UserOperation, bigints as decimal strings. */
+    op: jsonb('op').notNull(),
+    summary: jsonb('summary').notNull(),
+    status: text('status', { enum: ['built', 'submitting', 'done', 'failed'] }).notNull(),
+    txHash: text('tx_hash'),
+    error: text('error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  },
+  (t) => [index('pending_ops_account_idx').on(t.accountId)],
+);

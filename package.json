@@ -36,11 +36,15 @@
     "test:local:m6": "bun run scripts/m6-e2e.ts --local",
     "m6:testnet": "bun run scripts/m6-e2e.ts --testnet",
     "test:local:m7": "bun run scripts/m7-e2e.ts --local",
-    "m7:testnet": "bun run scripts/m7-e2e.ts --testnet"
+    "m7:testnet": "bun run scripts/m7-e2e.ts --testnet",
+    "test:local:m8a": "bun run scripts/m8a-e2e.ts --local",
+    "m8a:testnet": "bun run scripts/m8a-e2e.ts --testnet",
+    "m8a:manual": "bun run scripts/m8a-e2e.ts --local --manual"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
     "@types/bun": "1.4.5",
+    "playwright": "1.65.2",
     "typescript": "7.0.2"
   },
   "dependencies": {
@@ -54,6 +58,7 @@
     "@zelto/izipay-mock": "workspace:*",
     "@zelto/cards": "workspace:*",
     "@zelto/cashback": "workspace:*",
+    "@zelto/client": "workspace:*",
     "@zelto/filler": "workspace:*",
     "drizzle-orm": "0.45.4",
     "viem": "2.58.8"

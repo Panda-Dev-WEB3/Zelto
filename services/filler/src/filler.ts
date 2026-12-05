@@ -21,7 +21,7 @@ import {
   invoiceCentsFor,
   ProviderError,
 } from '@zelto/cards';
-import { cards, cardTopups, type Db, providerEvents, reloadOrders } from '@zelto/db';
+import { accounts, cards, cardTopups, type Db, providerEvents, reloadOrders } from '@zelto/db';
 import { and, asc, eq, gte, inArray, lt, ne, sql } from 'drizzle-orm';
 import { keccak256, toHex } from 'viem';
 import type { EscrowWriter, InvoicePayer } from './ports';
@@ -128,6 +128,12 @@ export class Filler {
     if (!card) return this.set(o.id, { status: 'skipped', note: 'unknown card' });
     if (card.status !== 'issued')
       return this.set(o.id, { status: 'skipped', note: `card is ${card.status}` });
+    // Zelto-side freeze (izipay cannot freeze a card): never top up a frozen account; the order refunds at its deadline.
+    const [acct] = await this.deps.db
+      .select({ frozen: accounts.frozen })
+      .from(accounts)
+      .where(eq(accounts.id, card.accountId));
+    if (acct?.frozen) return this.set(o.id, { status: 'skipped', note: 'account frozen' });
 
     const busy = await this.deps.db
       .select({ id: cardTopups.orderId })

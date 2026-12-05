@@ -43,6 +43,13 @@
       "when": 1796448401968,
       "tag": "0005_cashback",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796462132066,
+      "tag": "0006_webapp",
+      "breakpoints": true
     }
   ]
 }

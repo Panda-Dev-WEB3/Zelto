@@ -93,16 +93,49 @@ export async function verifySignIn(
   if (!claimed.length) throw new AuthError('challenge already used');
 
   await cfg.db.insert(accounts).values({ address }).onConflictDoNothing();
+  return issueSession(cfg, address);
+}
+
+/** Longest a session can be kept alive by refreshing, counted from the passkey sign-in. */
+export const SESSION_MAX_S = 12 * 60 * 60;
+
+/** A 15-minute session JWT for `address`; `authAt` (unix s) is when the user last proved control with a key. */
+export async function issueSession(
+  cfg: AuthConfig,
+  address: Address,
+  authAt?: number,
+): Promise<{ token: string; address: Address; expiresAt: Date }> {
+  const now = cfg.now?.() ?? new Date();
+  const nowS = Math.floor(now.getTime() / 1000);
   const expiresAt = new Date(now.getTime() + SESSION_TTL_S * 1000);
-  const token = await new SignJWT({})
+  const token = await new SignJWT({ auth_at: authAt ?? nowS })
     .setProtectedHeader({ alg: 'HS256' })
-    .setSubject(address)
+    .setSubject(getAddress(address))
     .setIssuer(ISSUER)
     .setAudience(AUDIENCE)
-    .setIssuedAt(Math.floor(now.getTime() / 1000))
+    .setIssuedAt(nowS)
     .setExpirationTime(Math.floor(expiresAt.getTime() / 1000))
     .sign(cfg.jwtSecret);
-  return { token, address, expiresAt };
+  return { token, address: getAddress(address), expiresAt };
+}
+
+/** A fresh 15-minute token for a still-valid one, up to SESSION_MAX_S after the original sign-in. */
+export async function refreshSession(cfg: AuthConfig, token: string) {
+  let payload: { sub?: string; auth_at?: unknown };
+  try {
+    ({ payload } = await jwtVerify(token, cfg.jwtSecret, {
+      issuer: ISSUER,
+      audience: AUDIENCE,
+      algorithms: ['HS256'],
+      currentDate: cfg.now?.(),
+    }));
+  } catch {
+    throw new AuthError('invalid or expired session');
+  }
+  const authAt = typeof payload.auth_at === 'number' ? payload.auth_at : 0;
+  const nowS = Math.floor((cfg.now?.() ?? new Date()).getTime() / 1000);
+  if (!payload.sub || nowS - authAt >= SESSION_MAX_S) throw new AuthError('sign in again');
+  return issueSession(cfg, getAddress(payload.sub), authAt);
 }
 
 /** Returns the session's account address, or null for a missing, invalid or expired token. */

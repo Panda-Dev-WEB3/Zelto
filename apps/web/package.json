@@ -8,6 +8,7 @@
     "check": "bun run scripts/build-dashboard.ts && bun run scripts/check.ts && bun run scripts/dashboard-check.mjs"
   },
   "dependencies": {
+    "@zelto/client": "workspace:*",
     "react": "19.3.0",
     "react-dom": "19.3.0"
   }

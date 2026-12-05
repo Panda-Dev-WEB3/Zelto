@@ -221,6 +221,15 @@ describe('filler', () => {
     expect(topupPosts()).toBe(0);
   });
 
+  test('a frozen account is never topped up (Zelto-side freeze): skipped, refunds at the deadline', async () => {
+    const card = await issuedCard(ALICE);
+    const id = await openOrder(card.cardRef, ALICE, 20);
+    await db.db.update(accounts).set({ frozen: true }).where(eq(accounts.address, ALICE));
+    await filler().tick();
+    expect((await topup(id))?.note).toBe('account frozen');
+    expect(topupPosts()).toBe(0);
+  });
+
   test('an order whose cost does not cover the supplier is skipped', async () => {
     const card = await issuedCard(ALICE);
     const id = await openOrder(card.cardRef, ALICE, 20);
