@@ -13,6 +13,7 @@
       "!private",
       "!**/dist",
       "!**/*.md",
+      "!docs/lighthouse",
       "!apps/web/site",
       "!apps/web/src/dashboard",
       "!apps/web/scripts/dashboard-check.mjs"

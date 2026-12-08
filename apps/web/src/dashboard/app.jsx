@@ -114,6 +114,6 @@ function Dashboard({onSignedOut}){
 function App(){
  const [signedIn,setSignedIn]=useState(()=>!!session.get());
  const out=useCallback(()=>setSignedIn(false),[]);
- return signedIn?<Dashboard onSignedOut={out}/>:<Onboarding onSignedIn={()=>setSignedIn(true)}/>;
+ return <>{CONFIG.testnet&&<p className="testnet-banner" role="note"><strong>Testnet</strong> Test USDC and test cards on {CONFIG.chainName}. Nothing here has real value.</p>}{signedIn?<Dashboard onSignedOut={out}/>:<Onboarding onSignedIn={()=>setSignedIn(true)}/>}</>;
 }
 createRoot(document.getElementById('dashboard-root')).render(<App/>);

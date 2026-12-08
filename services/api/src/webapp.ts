@@ -65,6 +65,7 @@ export const STEP_UP_TTL_MS = 60_000;
 export const OP_TTL_MS = 5 * 60_000;
 const CLAIM_PERIOD_MS = 180 * 86_400_000;
 export const FAUCET_AMOUNT = 100_000_000n; // 100 tUSDC
+export const FAUCET_EVERY_MS = 24 * 3_600_000;
 
 const escrowAbi = parseAbi([
   'struct Config { uint128 minReload; uint128 perReload; uint128 perAccountDay; uint128 globalDay; uint64 timeout; uint16 feeBps; uint16 costBps; uint128 costFlat; }',
@@ -300,7 +301,27 @@ export type OpCtx = {
  * Builds an unsigned op for `calls` (+ the Zelto number registration while the account has none, + any claimable
  * cashback), for the session's passkey, stores it, returns it for the browser to check.
  */
+const relayerChecked = new WeakMap<ApiServices, { at: number; ok: boolean }>();
+/** The relayer pays gas for every operation: refuse new ones before it runs dry (balance cached 30 s). */
+export async function relayerReady(svc: ApiServices): Promise<void> {
+  const floor = svc.relayerFloor;
+  if (!floor) return;
+  const seen = relayerChecked.get(svc);
+  let ok = seen?.ok ?? false;
+  if (!seen || Date.now() - seen.at > 30_000) {
+    ok = (await svc.publicClient.getBalance({ address: floor.address })) >= floor.minWei;
+    relayerChecked.set(svc, { at: Date.now(), ok });
+    if (!ok) console.error(`[api] relayer ${floor.address} below the gas floor: operations paused`);
+  }
+  if (!ok)
+    throw new TRPCError({
+      code: 'PRECONDITION_FAILED',
+      message: 'Testnet is busy: try again later. Nothing was sent.',
+    });
+}
+
 export async function buildOp(ctx: OpCtx, kind: Kind, calls: Call[], summary: Record<string, unknown>) {
+  await relayerReady(ctx.svc);
   const db = ctx.auth.db;
   const acct = await accountOf(db, ctx.account);
   const key = await passkeyOf(db, acct.id, ctx.passkey);
@@ -666,7 +687,14 @@ export const cardRouter = t.router({
     const acct = await accountOf(ctx.auth.db, ctx.account);
     const c = await cardOf(ctx.auth.db, acct.id);
     if (!c) return null;
-    return { status: c.status, last4: c.last4, cardRef: c.cardRef as Hex, frozen: acct.frozen };
+    return {
+      status: c.status,
+      last4: c.last4,
+      cardRef: c.cardRef as Hex,
+      frozen: acct.frozen,
+      // Sandbox supplier (testnet): a test card that cannot pay anywhere.
+      test: ctx.svc.izipay.sandbox,
+    };
   }),
 
   /** One card per account; retrying returns the same card. */
@@ -929,8 +957,32 @@ export const opsRouter = t.router({
   claimBuild: authedSvc.mutation(({ ctx }) => buildOp(ctx, 'claim', [], {})),
 
   /** Testnet only: 100 test USDC minted to the account. */
-  faucetBuild: authedSvc.mutation(({ ctx }) => {
+  faucetBuild: authedSvc.mutation(async ({ ctx }) => {
     if (!ctx.svc.testnet) throw new TRPCError({ code: 'FORBIDDEN', message: 'testnet only' });
+    // Public testnet: test USDC once a day per account (the relayer pays the gas).
+    const acct = await accountOf(ctx.auth.db, ctx.account);
+    const since = new Date(now(ctx).getTime() - FAUCET_EVERY_MS);
+    const [last] = await ctx.auth.db
+      .select({ at: pendingOps.createdAt })
+      .from(pendingOps)
+      .where(
+        and(
+          eq(pendingOps.accountId, acct.id),
+          eq(pendingOps.kind, 'faucet'),
+          eq(pendingOps.status, 'done'),
+          gt(pendingOps.createdAt, since),
+        ),
+      )
+      .orderBy(desc(pendingOps.createdAt))
+      .limit(1);
+    if (last) {
+      const mins = Math.ceil((last.at.getTime() + FAUCET_EVERY_MS - now(ctx).getTime()) / 60_000);
+      const wait = mins >= 60 ? `${Math.floor(mins / 60)} h ${mins % 60} min` : `${mins} min`;
+      throw new TRPCError({
+        code: 'FORBIDDEN',
+        message: `Test USDC can be added once a day. Try again in ${wait}.`,
+      });
+    }
     return buildOp(
       ctx,
       'faucet',

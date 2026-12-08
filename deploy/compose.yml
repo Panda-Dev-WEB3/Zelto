@@ -1,0 +1,108 @@
+# Zelto hosted testnet (M8c). Run by scripts/deploy-vps.ts as:
+#   docker compose -p zelto -f /opt/zelto/src/deploy/compose.yml --env-file /opt/zelto/.env up -d
+# Only `app` is reachable from the host (127.0.0.1:8790, behind host nginx). Postgres and the izipay mock stay on the
+# compose network. Data lives in /opt/zelto/data.
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "3" }
+
+x-zelto: &zelto
+  image: zelto:current
+  restart: unless-stopped
+  logging: *logging
+  env_file: [/opt/zelto/.env]
+  environment: &env
+    DATABASE_URL: postgres://zelto:${POSTGRES_PASSWORD}@db:5432/zelto
+    IZIPAY_BASE_URL: http://izipay:8090/api/v1
+    IZIPAY_SANDBOX: "1"
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      POSTGRES_USER: zelto
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: zelto
+    volumes: [/opt/zelto/data/pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U zelto -d zelto"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+
+  # API + site + dashboard; applies migrations at start, so the others wait for it.
+  app:
+    <<: *zelto
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+      args:
+        ZELTO_VERSION: ${ZELTO_VERSION:-unknown}
+    command: ["bun", "run", "services/api/src/main.ts"]
+    environment:
+      <<: *env
+      HOST: 0.0.0.0
+      PORT: "8790"
+      WEB_ROOT: /app/apps/web/site
+    ports: ["127.0.0.1:8790:8790"]
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:8790/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  indexer:
+    <<: *zelto
+    command: ["bun", "run", "services/indexer/src/main.ts"]
+    depends_on:
+      app: { condition: service_healthy }
+
+  worker:
+    <<: *zelto
+    command: ["bun", "run", "services/worker/src/main.ts"]
+    depends_on:
+      app: { condition: service_healthy }
+      izipay: { condition: service_started }
+
+  izipay:
+    <<: *zelto
+    command: ["bun", "run", "services/izipay-mock/src/server.ts"]
+    environment:
+      <<: *env
+      IZIPAY_MOCK_HOST: 0.0.0.0
+      IZIPAY_MOCK_PORT: "8090"
+      IZIPAY_MOCK_STATE: /data/izipay-state.json
+      IZIPAY_WEBHOOK_URL: http://app:8790/webhooks/izipay
+    volumes: [/opt/zelto/data/izipay:/data]
+
+  # Nightly dump, 14 kept.
+  backup:
+    image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
+    restart: unless-stopped
+    logging: *logging
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [/opt/zelto/data/backups:/backups]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          sleep 3600
+          pg_dump -h db -U zelto zelto | gzip > /backups/zelto-$$(date +%F).sql.gz.tmp && mv /backups/zelto-$$(date +%F).sql.gz.tmp /backups/zelto-$$(date +%F).sql.gz
+          find /backups -name 'zelto-*.sql.gz' -mtime +14 -delete
+          sleep 82800
+        done
+    depends_on:
+      db: { condition: service_healthy }

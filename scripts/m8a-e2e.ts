@@ -284,13 +284,14 @@ async function main() {
     await signedIn();
 
     step(5, 'a tampered operation is refused before any signature');
-    await tab('Payments');
+    // On a reload, not the faucet: the faucet works once a day per account (M8c).
+    await tab('Card');
     const before = await signCount();
-    await page.route('**/trpc/ops.faucetBuild', async (route) => {
+    await page.route('**/trpc/reload.build', async (route) => {
       const res = await route.fetch();
       const body = await res.json();
       const op = body.result.data.op;
-      // Point the mint at a different token: the browser must notice and never ask the passkey.
+      // Point the approval at a different token: the browser must notice and never ask the passkey.
       const original = op.callData as string;
       op.callData = original.replace(new RegExp(d.usdc.slice(2), 'gi'), 'dead'.repeat(10));
       if (op.callData === original)
@@ -303,12 +304,14 @@ async function main() {
       });
     });
     await page
-      .getByRole('button', { name: /Add USDC/ })
+      .getByRole('button', { name: /Reload card/ })
       .first()
       .click();
-    await dialog.getByRole('button', { name: 'Get 100 test USDC' }).click();
+    await dialog.getByLabel(/Amount/).fill('20');
+    await dialog.getByRole('button', { name: 'Review details' }).click();
+    await dialog.getByRole('button', { name: 'Confirm reload' }).click();
     await dialog.getByText('Stopped before signing').waitFor();
-    await page.unroute('**/trpc/ops.faucetBuild');
+    await page.unroute('**/trpc/reload.build');
     if ((await signCount()) !== before) throw new Error('the passkey signed a tampered operation');
     if ((await usdc(address)) !== 100_000_000n) throw new Error('tampered operation moved funds');
     log(`   refused: "${((await dialog.locator('.form-error').textContent()) ?? '').slice(0, 90)}"`);

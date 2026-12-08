@@ -23,6 +23,8 @@ export type ApiServices = {
   testnet: boolean;
   /** The keeper's session-key secret (>= 32 bytes): auto-reload installs need the derived session key address. */
   keeperSecret?: Uint8Array;
+  /** Public testnet guard: below `minWei` on the relayer that pays gas, new operations are refused. */
+  relayerFloor?: { address: Address; minWei: bigint };
 };
 
 export type Context = {

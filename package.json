@@ -42,7 +42,9 @@
     "m8a:manual": "bun run scripts/m8a-e2e.ts --local --manual",
     "test:local:m8b": "bun run scripts/m8b-e2e.ts --local",
     "m8b:testnet": "bun run scripts/m8b-e2e.ts --testnet",
-    "deploy:validator2": "bun run scripts/deploy-validator2.ts"
+    "deploy:validator2": "bun run scripts/deploy-validator2.ts",
+    "deploy:vps": "bun run scripts/deploy-vps.ts",
+    "smoke:live": "bun run scripts/smoke-live.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",

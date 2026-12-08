@@ -295,13 +295,11 @@ async function main() {
     await A.signedIn();
     const balance = await usdc(a.address);
     await A.tab('Payments');
-    await A.page
-      .getByRole('button', { name: /Add USDC/ })
-      .first()
-      .click();
-    await A.dialog.getByRole('button', { name: 'Get 100 test USDC' }).click();
-    await A.toast('100 test USDC added');
-    if ((await usdc(a.address)) - balance !== 100_000_000n) throw new Error('second passkey op did not land');
+    // a payment, not the faucet: the faucet works once a day per account (M8c)
+    await pay(`${b.number.slice(0, 4)} ${b.number.slice(4)}`, '1');
+    await A.dialog.getByRole('button', { name: 'Confirm payment' }).click();
+    await A.toast('Sent 1.00 USDC');
+    if (balance - (await usdc(a.address)) !== 1_000_000n) throw new Error('second passkey op did not land');
     await A.tab('Controls');
     await A.page.getByText('This device').waitFor();
     // back to the primary; remove the second
@@ -353,7 +351,7 @@ async function main() {
     };
     const csv = await download('CSV');
     const text = csv.bytes.toString('utf8');
-    for (const want of ['"Payments sent","5.00"', '"Card reloads (filled)","30.00"', a.address])
+    for (const want of ['"Payments sent","6.00"', '"Card reloads (filled)","30.00"', a.address])
       if (!text.includes(want)) throw new Error(`statement CSV lacks ${want}`);
     const pdf = await download('PDF');
     if (pdf.bytes.subarray(0, 5).toString() !== '%PDF-' || pdf.name !== `Zelto-Statement-${month}.pdf`)

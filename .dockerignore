@@ -1,0 +1,11 @@
+node_modules
+**/node_modules
+.env
+.env.*
+private
+reference
+contracts/lib
+contracts/out
+contracts/cache
+contracts/broadcast
+.git

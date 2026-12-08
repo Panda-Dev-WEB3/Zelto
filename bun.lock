@@ -151,6 +151,20 @@
         "viem": "2.58.8",
       },
     },
+    "services/worker": {
+      "name": "@zelto/worker",
+      "dependencies": {
+        "@zelto/account": "workspace:*",
+        "@zelto/cards": "workspace:*",
+        "@zelto/cashback": "workspace:*",
+        "@zelto/chain": "workspace:*",
+        "@zelto/db": "workspace:*",
+        "@zelto/filler": "workspace:*",
+        "@zelto/keeper": "workspace:*",
+        "drizzle-orm": "0.45.4",
+        "viem": "2.58.8",
+      },
+    },
   },
   "packages": {
     "@adraffy/ens-normalize": ["@adraffy/ens-normalize@1.11.1", "", {}, "sha512-nhCBV3quEgesuf7c7KYfperqSS14T8bYuvJ8PcLJp6znkZpFc0AuW4qBtr8eKVyPPe/8RSr7sglCWPU5eaxwKQ=="],
@@ -328,6 +342,8 @@
     "@zelto/keeper": ["@zelto/keeper@workspace:services/keeper"],
 
     "@zelto/web": ["@zelto/web@workspace:apps/web"],
+
+    "@zelto/worker": ["@zelto/worker@workspace:services/worker"],
 
     "@zerodev/ecdsa-validator": ["@zerodev/ecdsa-validator@5.4.9", "", { "peerDependencies": { "@zerodev/sdk": "^5.4.13", "viem": "^2.28.0" } }, "sha512-9NVE8/sQIKRo42UOoYKkNdmmHJY8VlT4t+2MHD2ipLg21cpbY9fS17TGZh61+Bl3qlqc8pP23I6f89z9im7kuA=="],
 

@@ -70,3 +70,12 @@ body:has(.zelto-account) [data-framer-name="Header Section"] p{color:#fbf7fd!imp
 
 /* Match the original fitted headline frames without clipping longer copy. */
 [data-framer-name="Big Type"] .framer-fit-text p{font-size:15px!important;white-space:nowrap!important}
+
+/* Testnet notice (M8c). */
+.zelto-testnet{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;margin:0;max-width:calc(100% - 32px);padding:10px 16px;border-radius:999px;background:#29172f;color:#fbf7fd;font:400 13px/1.4 Geist,sans-serif;box-shadow:0 6px 24px #100a1d55;text-align:center}
+.zelto-testnet strong{margin-right:8px;padding:1px 8px;border-radius:999px;background:#f4d35e;color:#29172f;font-size:11px;letter-spacing:.08em;text-transform:uppercase}
+.zelto-testnet a{color:#fbf7fd;text-decoration:underline;margin-left:6px}
+@media(max-width:699px){.zelto-testnet{border-radius:16px;bottom:10px}}
+
+/* Faded (inactive) steps keep readable numbers: white at the step's 0.5 opacity is 5:1 on the page background. */
+.framer-s3q666 p.framer-text { --framer-text-color: #fff !important; }

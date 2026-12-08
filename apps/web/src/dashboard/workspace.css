@@ -528,3 +528,33 @@
 .onboarding-card h1 { margin: 0; font-size: clamp(2rem, 4vw, 2.8rem); line-height: 1.05; letter-spacing: -0.02em; }
 .onboarding-card p { margin: 0; }
 .onboarding-card .button-row { display: flex; flex-wrap: wrap; gap: 12px; }
+
+/* Testnet (M8c): on every screen while the dashboard runs on a test network. */
+.testnet-banner {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  margin: 0;
+  padding: 8px 16px;
+  background: #29172f;
+  color: #fff;
+  font-size: 13px;
+  line-height: 1.4;
+  text-align: center;
+}
+.testnet-banner strong {
+  margin-right: 8px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #f4d35e;
+  color: #29172f;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.test-card-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: inherit;
+  opacity: 0.8;
+}

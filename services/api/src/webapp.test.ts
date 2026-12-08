@@ -51,6 +51,8 @@ let chain: {
   onchainKey: readonly [bigint, bigint];
   /** Extra contract reads by function name (M8b). */
   reads?: Record<string, (args: readonly unknown[], address: Address) => unknown>;
+  /** Relayer balance for the gas floor (M8c); default 1 ETH. */
+  balance?: bigint;
 };
 let sent: UserOperation<'0.7'>[];
 
@@ -99,6 +101,7 @@ beforeEach(async () => {
     publicClient: {
       chain: { id: 46630 },
       getCode: async () => chain.code,
+      getBalance: async () => chain.balance ?? 10n ** 18n,
       getBlock: async () => ({ timestamp: BigInt(Math.floor(clock.getTime() / 1000)) }),
       readContract: async ({
         functionName,
@@ -392,6 +395,57 @@ describe('ops.submit', () => {
       new Request('http://api.test/trpc/account.get', { headers: { authorization: `Bearer ${token}` } }),
     );
     expect(res.headers.get('cache-control')).toBe('no-store');
+  });
+
+  test('public testnet: test USDC once a day per account', async () => {
+    svc.testnet = true;
+    const { pk, accountId } = await seeded();
+    const me = client((await signIn(pk)).token);
+    const faucetAt = async (at: Date, status: 'done' | 'failed' = 'done') =>
+      db.db.insert(pendingOps).values({
+        accountId,
+        kind: 'faucet',
+        userOpHash: keccak256(toHex(`faucet-${at.toISOString()}-${status}`)),
+        op: {},
+        summary: { kind: 'faucet', claims: [] },
+        status,
+        expiresAt: at,
+        createdAt: at,
+      });
+    await faucetAt(new Date(clock.getTime() - 25 * 3_600_000)); // yesterday's: no longer counts
+    await faucetAt(new Date(clock.getTime() - 3_600_000), 'failed'); // a failed one never counts
+    expect(await code(me.ops.faucetBuild.mutate())).not.toBe('FORBIDDEN');
+    await faucetAt(new Date(clock.getTime() - 2 * 3_600_000 - 30 * 60_000));
+    const e = await me.ops.faucetBuild.mutate().then(
+      () => null,
+      (x: TRPCClientError<AppRouter>) => x,
+    );
+    expect(e?.data?.code).toBe('FORBIDDEN');
+    expect(e?.message).toBe('Test USDC can be added once a day. Try again in 21 h 30 min.');
+  });
+
+  test('public testnet: below the relayer gas floor no operation is built', async () => {
+    svc.testnet = true;
+    svc.relayerFloor = {
+      address: '0x8f877A73EBC5786722fFE9488128B712F1AeF0E4',
+      minWei: 2_000_000_000_000_000n,
+    };
+    chain.balance = 1_999_999_999_999_999n;
+    const { pk } = await seeded();
+    const me = client((await signIn(pk)).token);
+    const e = await me.ops.faucetBuild.mutate().then(
+      () => null,
+      (x: TRPCClientError<AppRouter>) => x,
+    );
+    expect(e?.data?.code).toBe('PRECONDITION_FAILED');
+    expect(e?.message).toBe('Testnet is busy: try again later. Nothing was sent.');
+  });
+
+  test('a sandbox card says it is a test card', async () => {
+    const { pk, accountId } = await seeded();
+    await issuedCard(accountId);
+    const me = client((await signIn(pk)).token);
+    expect((await me.card.get.query())?.test).toBe(true);
   });
 });
 

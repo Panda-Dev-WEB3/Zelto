@@ -41,7 +41,7 @@
   // Forms on the marketing site never transmit personal information.
   document.addEventListener('submit',e=>{if(!e.target.classList.contains('zelto-local-form')){e.preventDefault();e.stopImmediatePropagation();}},true);
   function enhance() {
-    stickyNav();extraSections();
+    stickyNav();extraSections();headingLevels();
     $$('a[href="/account"]:not([data-account-link])').forEach(a=>a.setAttribute('href','/dashboard'));
     if(location.pathname.replace(/\/$/,'')==='/account'){const h=$('h1');if(h&&h.textContent.replace(/\s/g,'')!=='YourAccount')h.textContent='Your Account';}
     const pageRoute=location.pathname.replace(/\/$/,'')||'/';
@@ -82,10 +82,15 @@
       const current=img.getAttribute('src');
       const source=current!==img.dataset.zeltoTarget&&routeImages[current]?current:(img.dataset.zeltoSource||current);
       const target=routeImages[source];if(/\/(control-\d|label-)/.test(source)){img.dataset.zeltoDecor=source.includes('label-')?'photo-strip':'photo';}
-      if(target){img.dataset.zeltoSource=source;img.dataset.zeltoTarget=target;if(current!==target)img.src=target;if(target==='/assets/zelto-hero.webp'){const set='/assets/zelto-hero-640.webp 640w, /assets/zelto-hero-960.webp 960w, /assets/zelto-hero.webp 1448w';if(img.getAttribute('srcset')!==set)img.setAttribute('srcset',set);img.sizes='100vw';img.loading='eager';img.decoding='async';img.setAttribute('fetchpriority','high');img.alt='Purple architectural portrait with an ivory jacket';}else if(img.hasAttribute('srcset'))img.removeAttribute('srcset');}
+      if(target){img.dataset.zeltoSource=source;img.dataset.zeltoTarget=target;if(current!==target)img.src=target;if(target==='/assets/zelto-hero.webp'){const set='/assets/zelto-hero-640.webp 640w, /assets/zelto-hero-960.webp 960w, /assets/zelto-hero.webp 1448w';if(img.getAttribute('srcset')!==set)img.setAttribute('srcset',set);img.sizes='100vw';img.loading='eager';img.decoding='async';img.setAttribute('fetchpriority','high');img.alt='Purple architectural portrait with an ivory jacket';}else if(img.hasAttribute('srcset')&&!window.__zeltoImageWidths?.[target])img.removeAttribute('srcset');}
+      responsive(img);
       const alt=window.__zeltoRouteAssetAlt?.[target]||window.__zeltoAssetAlt?.[current];if(alt&&img.alt!==alt.replace(/\s*—\s*/g,', '))img.alt=alt.replace(/\s*—\s*/g,', ');
     });
   }
+  // Outline without skipped levels (M8c, accessibility): the design's h4/h6 titles read as the next level down.
+  function headingLevels(){let prev=0;$$('h1,h2,h3,h4,h5,h6').forEach(h=>{if(!h.checkVisibility?.())return;const n=Number(h.tagName[1]);const level=Math.min(n,prev+1);if(level!==n){if(h.getAttribute('aria-level')!==String(level))h.setAttribute('aria-level',String(level));}else if(h.hasAttribute('aria-level'))h.removeAttribute('aria-level');prev=level;});}
+  // Smaller files for smaller slots (M8c): srcset from the generated variants, the page's own sizes, lazy below the hero.
+  function responsive(img){const url=img.getAttribute('src');const ws=window.__zeltoImageWidths?.[url];if(!ws)return;const base=url.replace(/\.[a-z]+$/,'');const set=ws.slice(0,-1).map(w=>`${base}.w${w}.webp ${w}w`).concat(`${url} ${ws[ws.length-1]}w`).join(', ');if(img.getAttribute('srcset')!==set)img.setAttribute('srcset',set);if(!img.getAttribute('sizes'))img.sizes='100vw';if(img.getAttribute('loading')!=='lazy')img.loading='lazy';}
   function renderAccount(app, tab) {
     const items=[['Dashboard','Your daily overview','Your balance, card, cashback, and latest activity in one place.'],['Card','One card you keep','Review card details, reload your balance, or freeze spending and revoke automatic reload access.'],['Payments','USDC between people','Send USDC to another Zelto account using an eight-digit account number.'],['Activity','A record you can keep','Filter your transactions, inspect each reference, and export monthly CSV statements.'],['Rewards','Cashback in your account','Review eligible activity and claim your weekly USDC cashback.'],['Controls','Your rules, clearly','Set your reload floor, target, and limits. Manage passkeys and optional recovery access.']];
     app.innerHTML='<div class="zelto-account-heading"><span class="zelto-eyebrow">YOUR ACCOUNT</span><span class="zelto-status">On Elysium</span></div><h2>Everything in its place.</h2><p class="zelto-muted">Your passkey-owned balance and reloadable card work together, with a clear boundary between them.</p><div class="zelto-account-links">'+items.map(([key,title,text])=>'<a href="/dashboard?tab='+key+'"><strong>'+title+'</strong><span>'+text+'</span><b aria-hidden="true">↗</b></a>').join('')+'</div>';
@@ -122,4 +127,7 @@
   document.addEventListener('framer:pageview',()=>{requestAnimationFrame(()=>requestAnimationFrame(()=>{ready=true;enhance();}));});
   new MutationObserver(()=>{if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;if(ready&&document.body)enhance();});}).observe(document.documentElement,{childList:true,subtree:true,attributes:true,attributeFilter:['src','srcset']});
   if(!document.querySelector('script[src*="script_main"]')){ready=true;if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',enhance);else enhance();}
+  // Testnet notice (M8c): the product runs on a test network until mainnet. Remove at mainnet (M10).
+  const testnetNotice=()=>{if(!document.body||document.querySelector('.zelto-testnet'))return;const p=document.createElement('p');p.className='zelto-testnet';p.setAttribute('role','note');p.innerHTML='<strong>Testnet</strong> Zelto runs on a test network for now: test USDC and test cards only. <a href="/dashboard">Try the dashboard</a>';document.body.appendChild(p);};
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',testnetNotice);else testnetNotice();
 })();

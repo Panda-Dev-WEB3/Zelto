@@ -39,4 +39,15 @@ The full flow runs in a real browser in CI: `bun run test:local:m8a` and `bun ru
 
 The browser resolves a Zelto number on chain itself (`ZELTO_RPC_URL` at build time, default the Robinhood testnet RPC) and refuses to pay if the API's answer differs.
 
-Still to come (M8c): HTTPS hosting with the API on the same origin, Lighthouse ≥ 90 (the dashboard bundle is about 570 KB), and the iOS / Android / desktop passkey matrix. The recovery guardian and the Google/Apple signer in the UI come later ("Coming soon"). Passkeys need a domain: open the preview as `http://localhost:4178`, not `127.0.0.1`. Don't host `/dashboard` publicly before M8c.
+The recovery guardian and the Google/Apple signer in the UI come later ("Coming soon"). Passkeys need a domain: open the local preview as `http://localhost:4178`, not `127.0.0.1`.
+
+## Hosting (M8c)
+
+The hosted testnet is https://zelto-bank.com. The API serves `site/` itself (`WEB_ROOT`), on the same origin as `/trpc`, so passkeys and the CSP need no cross-origin exceptions. See `deploy/` and `scripts/deploy-vps.ts`.
+
+- **CSP per page.** At startup the server hashes each HTML page's inline scripts (sha256) and sends a page-specific `script-src`. Editing an inline script needs no list update; adding a remote script is refused by the CSP.
+- **Dashboard bundle.** `build-dashboard.ts` writes `app-[hash].js` / `.css` and `site/dashboard/index.html` from `src/dashboard/index.html`. None of them are in git; the image builds them.
+- **Cache.** Hashed files (`/modules/*.XXXXXXXX.mjs`, `dashboard/app-*`, `/fonts/`) are immutable for a year; `/assets` 30 days; HTML no-cache; API no-store.
+- **Images.** `python apps/web/scripts/image-variants.py` writes `NAME.w160/w480/w960.webp` next to each image, gives the static pages `srcset` + lazy loading and records the widths for `zelto.js`, which applies them after the page runtime renders. Re-run it after adding or replacing an image.
+- **Testnet.** The site shows a testnet notice; the dashboard shows a banner and labels the card "TEST CARD". Remove both at mainnet (M10).
+- **Lighthouse (mobile).** Dashboard 99 / 100 / 100 / 100. Home 49–55 / 100 / 100 / 100 (desktop 92): the page runtime's hydration and animations take about 3.5 s of main thread under mobile CPU throttling, and the hero title only paints after hydration. Reports in `docs/lighthouse/`.

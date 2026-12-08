@@ -1,0 +1,16 @@
+{
+  "name": "@zelto/worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@zelto/account": "workspace:*",
+    "@zelto/cards": "workspace:*",
+    "@zelto/cashback": "workspace:*",
+    "@zelto/chain": "workspace:*",
+    "@zelto/db": "workspace:*",
+    "@zelto/filler": "workspace:*",
+    "@zelto/keeper": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "viem": "2.58.8"
+  }
+}

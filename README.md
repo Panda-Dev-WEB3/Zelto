@@ -29,6 +29,10 @@ Status: building. Nothing is live.
 | `packages/client` | Browser side of passkey signing: WebAuthn create/get, the operation check (recomputes the UserOp hash, decodes every Kernel call against the contract addresses compiled into the app, refuses anything else), ECDH + AES-GCM card-details opening |
 | `apps/web` | Website: static marketing pages (`site/`) and the `/dashboard` React app wired to the API (passkey onboarding, card, reload, freeze, cashback claim, auto-reload, payments, statements, second passkey); self-hosted fonts, no third-party requests. See `apps/web/README.md` |
 | `contracts` | Foundry. `ReloadEscrow` (§3.2: fill or refund; caps behind a 48 h delay), `FeeSplitter` (80/10/5/5), `CashbackDistributor` (weekly Merkle, 24 h veto, 180-day expiry), `NumberRegistry` (self-registered 8-digit numbers with a Luhn check digit), `AutoReloadPolicy` + `SessionKeySigner` (auto-reload Kernel permission), `ZELTStaking` (tiers; ZELT comes from a launchpad), `BurnRouter` + `UniswapV2Adapter`, `MockUSDC` (test-only) |
+| `services/worker` | The hosted operator jobs in one process: filler, auto-reload keeper and weekly cashback, sharing the relayer wallet with one nonce manager |
+| `deploy/` | Hosted testnet (M8c): Dockerfile, compose (Postgres, app, indexer, worker, izipay mock, nightly backup), nginx site + rate limits, server env names |
+| `scripts/deploy-vps.ts` | Ships a pushed commit to the VPS, builds the image there, restarts, waits for health (`--setup` once: layout, server env, API gas key, nginx, certificate) |
+| `scripts/smoke-live.ts` | M8c live check: origin headers and redirects, then two Chromium users with virtual passkeys create accounts, get test USDC, issue a test card and pay each other on https://zelto-bank.com |
 | `scripts/m8b-e2e.ts` | M8b end to end: two Chromium users pay each other by Zelto number, auto-reload on, changed and off (keeper reload in between), a second passkey added, used and removed, monthly statements as CSV and PDF |
 | `scripts/m8a-e2e.ts` | M8a end to end: the dashboard in headless Chromium with a virtual passkey against chain, API, filler, indexer and izipay mock |
 | `scripts/m1b-e2e.ts` | M1b end to end: Google/Apple second signer, equal-key sends, recovery |
@@ -60,6 +64,9 @@ bun run m8a:manual     # the M8a local stack left running on http://localhost:41
 bun run test:local:m8b # M8b on the local clone: pay by Zelto number (tampered payee and lying lookup refused), auto-reload on/changed/off with a keeper reload, second passkey, statements
 bun run m8b:testnet    # M8b on testnet 46630
 bun run deploy:validator2  # deploy the second-passkey validator copy on testnet 46630 and record it (once per chain)
+bun run deploy:vps     # hosted testnet: ship HEAD (committed and pushed) to the VPS, build, restart, wait for health
+bun run deploy:vps -- --dirty  # ship the working tree as it is (checks before a push; version marked -dirty)
+bun run smoke:live     # M8c: the live site end to end with virtual passkeys (spends a little test gas)
 bun run test:local:m4-auth  # smart-account sign-in on the local clone (passkey 6492/1271 + second signer)
 bun run web:dev        # website on http://localhost:4178, /trpc proxied to API_URL (default :8787); web:check = build + site checks
                        # dashboard with live data: run the API with the web-app env (services/api/src/main.ts header)

@@ -13,5 +13,6 @@ reference/
 private/
 lcov.info
 # apps/web: dashboard bundle is built by `bun run web:build`
-apps/web/site/dashboard/app.js
-apps/web/site/dashboard/app.css
+apps/web/site/dashboard/*.js
+apps/web/site/dashboard/*.css
+apps/web/site/dashboard/index.html

@@ -85,6 +85,36 @@ export class MockState {
     this.seq = { card: 0, payment: 0, topup: 0, tx: 0, event: 0 };
   }
 
+  /** Cards, payments and transactions as JSON (hosted testnet: they survive a restart). */
+  snapshot(): string {
+    return JSON.stringify({
+      v: 1,
+      cards: [...this.cards.values()],
+      payments: [...this.payments.values()],
+      txs: [...this.txs.entries()],
+      seq: this.seq,
+    });
+  }
+
+  restore(json: string): void {
+    const s = JSON.parse(json) as {
+      v: number;
+      cards: Card[];
+      payments: Payment[];
+      txs: [string, Transaction[]][];
+      seq: MockState['seq'];
+    };
+    if (s.v !== 1) throw new Error(`unknown mock snapshot version ${s.v}`);
+    this.reset();
+    for (const c of s.cards) {
+      this.cards.set(c.card_id, c);
+      this.refs.set(c.client_card_ref, c.card_id);
+    }
+    for (const p of s.payments) this.payments.set(p.payment_id, p);
+    for (const [id, list] of s.txs) this.txs.set(id, list);
+    this.seq = { ...s.seq };
+  }
+
   nextEventId = () => `evt_mock_${String(++this.seq.event).padStart(6, '0')}`;
 
   newCard(input: { ref: string; email: string; alias: string | null; cardType: string }): Card {

@@ -5,6 +5,7 @@
  * Run: `bun run dev/izipay-mock/server.ts` (listens on 8090; host port 7290 in compose).
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { FAULTS, type Fault, invoice, MockState, type Network, publicCard } from './state';
 import { type WebhookConfig, Webhooks } from './webhooks';
 
@@ -17,6 +18,10 @@ export interface MockOptions {
   stepDelayMs?: number;
   /** How long a `timeout` fault hangs before answering (default 30 s, longer than clients' 12 s timeout). */
   timeoutMs?: number;
+  /** Listen address (default 127.0.0.1; 0.0.0.0 inside a container network). */
+  hostname?: string;
+  /** Keep cards, payments and transactions in this JSON file across restarts (saved every 2 s when changed). */
+  statePath?: string;
 }
 
 const ISSUE_FEE_USD = 20;
@@ -39,6 +44,18 @@ const fail = (status: number, code: string, message: string) =>
 
 export function createMock(opts: MockOptions) {
   const state = new MockState();
+  const statePath = opts.statePath;
+  if (statePath && existsSync(statePath)) state.restore(readFileSync(statePath, 'utf8'));
+  let saved = statePath ? state.snapshot() : '';
+  const save = () => {
+    if (!statePath) return;
+    const now = state.snapshot();
+    if (now === saved) return;
+    writeFileSync(`${statePath}.tmp`, now);
+    renameSync(`${statePath}.tmp`, statePath);
+    saved = now;
+  };
+  const saver = statePath ? setInterval(save, 2000) : undefined;
   const hookCfg: WebhookConfig = {
     url: opts.webhookUrl,
     secret: opts.webhookSecret,
@@ -369,7 +386,7 @@ export function createMock(opts: MockOptions) {
 
   const server = Bun.serve({
     port: opts.port ?? 8090,
-    hostname: '127.0.0.1',
+    hostname: opts.hostname ?? '127.0.0.1',
     async fetch(req) {
       const url = new URL(req.url);
       const raw = req.method === 'GET' ? '' : await req.text();
@@ -400,7 +417,12 @@ export function createMock(opts: MockOptions) {
     state,
     hooks,
     url: `http://127.0.0.1:${server.port}`,
-    stop: () => server.stop(true),
+    save,
+    stop: () => {
+      clearInterval(saver);
+      save();
+      server.stop(true);
+    },
   };
 }
 
@@ -419,6 +441,15 @@ if (import.meta.main) {
     webhookSecret,
     webhookUrl: process.env.IZIPAY_WEBHOOK_URL || 'http://127.0.0.1:8787/webhooks/izipay',
     stepDelayMs: Number(process.env.IZIPAY_MOCK_STEP_DELAY_MS ?? 2000),
+    hostname: process.env.IZIPAY_MOCK_HOST ?? '127.0.0.1',
+    statePath: process.env.IZIPAY_MOCK_STATE || undefined,
   });
-  console.log(`izipay-mock listening on ${mock.server.port}`);
+  for (const sig of ['SIGTERM', 'SIGINT'] as const)
+    process.on(sig, () => {
+      mock.stop();
+      process.exit(0);
+    });
+  console.log(
+    `izipay-mock listening on ${mock.server.port}${process.env.IZIPAY_MOCK_STATE ? ' (state kept)' : ''}`,
+  );
 }

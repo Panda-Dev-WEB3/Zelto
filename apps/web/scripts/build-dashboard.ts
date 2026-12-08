@@ -1,8 +1,10 @@
 /**
- * Bundles the dashboard (src/dashboard/app.jsx + its CSS) into site/dashboard/app.js and app.css.
- * Both outputs are build artefacts (git-ignored); site/dashboard/index.html loads them.
+ * Bundles the dashboard (src/dashboard/app.jsx + its CSS) into site/dashboard/app-<hash>.js and app-<hash>.css and
+ * writes site/dashboard/index.html from src/dashboard/index.html pointing at them. All three are build artefacts
+ * (git-ignored). Content-hashed names let the server cache them for a year.
  */
-import { join } from 'node:path';
+import { mkdirSync, readdirSync, rmSync } from 'node:fs';
+import { basename, join } from 'node:path';
 
 const root = join(import.meta.dir, '..');
 // Chain and contracts the operation check compares against (src/dashboard/config.js). ZELTO_DEPLOYMENT picks the
@@ -30,10 +32,13 @@ const config = {
   // Payments resolve the Zelto number on chain through this RPC, not through the Zelto API.
   rpcUrl: process.env.ZELTO_RPC_URL ?? (d.chainId === 46630 ? 'https://rpc.testnet.chain.robinhood.com' : ''),
 };
+const outdir = join(root, 'site/dashboard');
+mkdirSync(outdir, { recursive: true });
+for (const f of readdirSync(outdir)) if (/\.(js|css|html)$/.test(f)) rmSync(join(outdir, f));
 const result = await Bun.build({
   entrypoints: [join(root, 'src/dashboard/app.jsx')],
-  outdir: join(root, 'site/dashboard'),
-  naming: '[name].[ext]',
+  outdir,
+  naming: '[name]-[hash].[ext]',
   target: 'browser',
   format: 'esm',
   minify: true,
@@ -45,6 +50,15 @@ if (!result.success) {
   for (const log of result.logs) console.error(log);
   process.exit(1);
 }
+const named = (ext: string) => {
+  const out = result.outputs.find((o) => o.path.endsWith(ext));
+  if (!out) throw new Error(`no ${ext} output`);
+  return basename(out.path);
+};
+const html = (await Bun.file(join(root, 'src/dashboard/index.html')).text())
+  .replace('{{js}}', named('.js'))
+  .replace('{{css}}', named('.css'));
+await Bun.write(join(outdir, 'index.html'), html);
 console.log(`[web] chain ${config.chainId} (${config.chainName}${config.testnet ? ', testnet' : ''})`);
 for (const out of result.outputs)
   console.log(`[web] built ${out.path.replace(root, 'apps/web')} (${out.size} bytes)`);

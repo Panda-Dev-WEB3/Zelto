@@ -317,3 +317,44 @@ describe('izipay mock', () => {
     expect((await call('GET', '/cards')).json.data.total).toBe(0);
   });
 });
+
+describe('state snapshot (hosted testnet)', () => {
+  test('cards, payments and transactions survive a restart', async () => {
+    const { mkdtempSync, rmSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { tmpdir } = await import('node:os');
+    const dir = mkdtempSync(join(tmpdir(), 'izipay-mock-'));
+    const statePath = join(dir, 'state.json');
+    const opts = {
+      port: 0,
+      apiKey: KEY,
+      apiSecret: SECRET,
+      webhookUrl: 'http://127.0.0.1:9/',
+      webhookSecret: HOOK_SECRET,
+      statePath,
+    };
+    const a = createMock(opts);
+    const card = a.state.newCard({ ref: 'ref-1', email: 'a@x.test', alias: null, cardType: 'virtual' });
+    a.state.newPayment(card, 'topup', 'tron', 'usdttrc20', 25, 25.5);
+    a.state.addTx(card.card_id, {
+      type: 'purchase',
+      status: 'settled',
+      amount: 3,
+      currency: 'USD',
+      is_credit: false,
+      merchant: 'Shop',
+    });
+    a.stop();
+    const b = createMock(opts);
+    expect(b.state.cards.get(card.card_id)?.number).toBe(card.number);
+    expect(b.state.refs.get('ref-1')).toBe(card.card_id);
+    expect(b.state.payments.size).toBe(1);
+    expect(b.state.txs.get(card.card_id)?.[0]?.merchant).toBe('Shop');
+    // numbering continues after the restore: no id is handed out twice
+    expect(
+      b.state.newCard({ ref: 'ref-2', email: 'b@x.test', alias: null, cardType: 'virtual' }).card_id,
+    ).not.toBe(card.card_id);
+    b.stop();
+    rmSync(dir, { recursive: true, force: true });
+  });
+});

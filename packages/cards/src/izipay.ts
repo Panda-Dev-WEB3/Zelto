@@ -111,6 +111,11 @@ export class IzipayClient {
     if (!cfg.apiKey || !cfg.apiSecret) throw new Error('izipay API key and secret are required');
   }
 
+  /** True against the mock / sandbox: cards issued here cannot pay anywhere. */
+  get sandbox(): boolean {
+    return !!this.cfg.sandbox;
+  }
+
   private async request(
     method: 'GET' | 'POST',
     path: string,

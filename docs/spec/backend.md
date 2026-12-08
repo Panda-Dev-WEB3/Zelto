@@ -196,7 +196,7 @@ As built in M7 (`services/cashback`): eligible spend = settled USD purchases min
 | M7 | Cashback engine + claim calls (claim button wired in M8) | Simulated week pays the right leaves, pro-rata scaling tested (`bun run m7:testnet`: three accounts at real tiers 0/2/3, second epoch at 50% scale, proofs checked against the chain) |
 | M8a | Web app wired to the API: passkey onboarding and sign-in, balance and activity, card issue/details/freeze (Zelto-side: reloads and auto-reload stop; the card balance stays spendable), reload + refund, cashback claim | `bun run test:local:m8a` in CI (Chromium + virtual passkey, tampered op refused before signing), real passkey in desktop Chrome, `bun run m8a:testnet` |
 | M8b | Auto-reload rules UI, pay a Zelto number, monthly statements (CSV, PDF), a second passkey | `bun run test:local:m8b` in CI (two Chromium users, tampered payee and lying lookup refused before signing, keeper reload, second passkey signs in and signs, statements), `bun run m8b:testnet` |
-| M8c | HTTPS hosting with the API on the same origin | Lighthouse ≥ 90, passkeys on iOS, Android and desktop |
+| M8c | HTTPS hosting with the API on the same origin: https://zelto-bank.com (VPS, Docker Compose, host nginx + Let's Encrypt), testnet banner, labelled test cards, faucet once a day, relayer gas floor, rate limits, per-page CSP | `bun run smoke:live` (create, faucet, test card, pay by number on the live origin); Lighthouse reports in `docs/lighthouse/`; passkey matrix in `docs/passkey-matrix.md` |
 | M9 | Risk service, geofence, status page, provider B stub | Chaos and admin-path tests pass |
 | M10 | Mainnet deploy (fresh deployer, fresh multisig), closed beta | 100 accounts, every fill reviewed for 7 days |
 
