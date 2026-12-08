@@ -79,3 +79,32 @@ body:has(.zelto-account) [data-framer-name="Header Section"] p{color:#fbf7fd!imp
 
 /* Faded (inactive) steps keep readable numbers: white at the step's 0.5 opacity is 5:1 on the page background. */
 .framer-s3q666 p.framer-text { --framer-text-color: #fff !important; }
+
+/* Until the page runtime hydrates (first interaction, see zelto.js), the hero title's canvas is empty: the same words
+   in the same type, sized to the column as the runtime sizes them (124.4 px at 751 px), so nothing moves when it takes
+   over. */
+html:not(.zelto-hydrated) .framer-trt4f8-container { container-type: inline-size; }
+html:not(.zelto-hydrated) .framer-trt4f8-container h1 { aspect-ratio: auto !important; }
+html:not(.zelto-hydrated) .framer-trt4f8-container h1::before {
+  content: "Zelto Neobank";
+  display: block;
+  white-space: nowrap;
+  text-align: center;
+  font-family: Baskervville, "Baskervville Placeholder", serif;
+  font-weight: 600;
+  font-variation-settings: "wght" 600, "wdth" 50;
+  font-size: 16.56cqw;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  color: var(--token-3231f815-59bd-4709-9984-27f462c2029e, rgb(251, 247, 253));
+}
+
+/* From 700 px the runtime fades the hero title in once it has hydrated; before that, the same fade in CSS. If it ends
+   before the runtime arrives, zelto.js marks it done (.zelto-title) and the title stays put when the runtime takes
+   over (until its own entrance has run), rather than blinking out and sliding in again. Phones use the page's own
+   appear animation. */
+@keyframes zelto-title-in { from { opacity: 0; } to { opacity: 1; } }
+@media (min-width: 700px) {
+  html:not(.zelto-hydrated):not(.zelto-title) [data-framer-name="Hero Heading"] { animation: zelto-title-in 0.7s ease-out 0.5s both; }
+  html.zelto-title [data-framer-name="Hero Heading"] { opacity: 1 !important; transform: none !important; }
+}

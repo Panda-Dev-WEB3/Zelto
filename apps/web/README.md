@@ -45,9 +45,15 @@ The recovery guardian and the Google/Apple signer in the UI come later ("Coming 
 
 The hosted testnet is https://zelto-bank.com. The API serves `site/` itself (`WEB_ROOT`), on the same origin as `/trpc`, so passkeys and the CSP need no cross-origin exceptions. See `deploy/` and `scripts/deploy-vps.ts`.
 
-- **CSP per page.** At startup the server hashes each HTML page's inline scripts (sha256) and sends a page-specific `script-src`. Editing an inline script needs no list update; adding a remote script is refused by the CSP.
+- **CSP per page.** At startup the server hashes each HTML page's inline scripts (sha256) and sends a page-specific `script-src`. Editing an inline script needs no list update; adding a remote script is refused by the CSP. Line endings are normalised to LF before hashing, as the browser does, so CRLF checkouts hash the same.
 - **Dashboard bundle.** `build-dashboard.ts` writes `app-[hash].js` / `.css` and `site/dashboard/index.html` from `src/dashboard/index.html`. None of them are in git; the image builds them.
 - **Cache.** Hashed files (`/modules/*.XXXXXXXX.mjs`, `dashboard/app-*`, `/fonts/`) are immutable for a year; `/assets` 30 days; HTML no-cache; API no-store.
 - **Images.** `python apps/web/scripts/image-variants.py` writes `NAME.w160/w480/w960.webp` next to each image, gives the static pages `srcset` + lazy loading and records the widths for `zelto.js`, which applies them after the page runtime renders. Re-run it after adding or replacing an image.
 - **Testnet.** The site shows a testnet notice; the dashboard shows a banner and labels the card "TEST CARD". Remove both at mainnet (M10).
-- **Lighthouse (mobile).** Dashboard 99 / 100 / 100 / 100. Home 49–55 / 100 / 100 / 100 (desktop 92): the page runtime's hydration and animations take about 3.5 s of main thread under mobile CPU throttling, and the hero title only paints after hydration. Reports in `docs/lighthouse/`.
+- **Deferred page runtime.** The page runtime (React hydration + motion) costs about 3.5 s of main thread on a mid-range phone, so it loads on the visitor's first pointer, touch, key, wheel, scroll or focus. `python apps/web/scripts/defer-runtime.py` marks its entry script and module preloads inert in every page (idempotent; re-run after re-exporting pages); `zelto.js` starts them. Until then the server-rendered page stands on its own:
+  - links work; the hero title is drawn by CSS (`zelto.css`, the canvas title only exists after hydration) and fades in on ≥ 700 px as the runtime would;
+  - appear animations run on the copy for the active breakpoint (the page's own animator only animates the first copy) and hold their end state;
+  - `enhance()` changes attributes only; structural changes (`structure()`) wait for hydration, or it would not match the page; heading levels are computed when idle;
+  - a tap on something the runtime handles (an FAQ question, say) is replayed once its target belongs to the runtime, 15 s after the tap at most. Some parts hydrate seconds after the rest on a slow phone, or are rendered afresh, so the tap is re-found by layer name and text;
+  - the hero effect and carousel start on the first interaction.
+- **Lighthouse (mobile).** Home 97–98 / 100 / 100 / 100 (LCP 1.4 s, TBT 140–270 ms, CLS 0; desktop 97); dashboard 100 / 100 / 100 / 100. Reports in `docs/lighthouse/`.

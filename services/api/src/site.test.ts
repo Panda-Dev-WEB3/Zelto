@@ -88,6 +88,8 @@ describe('the API serves the site (M8c)', () => {
     expect(
       inlineScripts('<script type="module">a</script><script type="application/json">b</script>'),
     ).toEqual(['a']);
+    // Browsers hash the script after the parser turns CRLF and CR into LF: a file saved with CRLF must still match.
+    expect(inlineScripts('<script>a\r\nb\rc</script>')).toEqual(['a\nb\nc']);
   });
 
   test('security headers on API responses too; the API is never cached', async () => {

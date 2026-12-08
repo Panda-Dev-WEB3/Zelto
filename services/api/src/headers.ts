@@ -22,7 +22,8 @@ export function inlineScripts(html: string): string[] {
     if (/\bsrc\s*=/i.test(attrs)) continue;
     const type = /\btype\s*=\s*["']?([^"'\s>]+)/i.exec(attrs)?.[1]?.toLowerCase();
     if (type && !['module', 'text/javascript', 'application/javascript'].includes(type)) continue;
-    out.push(m[2] ?? '');
+    // The HTML parser normalises newlines before the browser hashes the script (CSP hashes the parsed text).
+    out.push((m[2] ?? '').replace(/\r\n?/g, '\n'));
   }
   return out;
 }
