@@ -45,7 +45,7 @@ contract ReloadEscrowTest is Test {
     function setUp() public {
         vm.warp(START);
         usdc = new MockUSDC();
-        escrow = new ReloadEscrow(IERC20(address(usdc)), settlement, feeSplitter, admin, _defaultConfig());
+        escrow = new ReloadEscrow(IERC20(address(usdc)), settlement, feeSplitter, admin, _defaultConfig(), 1);
         vm.startPrank(admin);
         escrow.grantRole(escrow.FILLER_ROLE(), filler);
         escrow.grantRole(escrow.PAUSER_ROLE(), pauser);
@@ -60,9 +60,19 @@ contract ReloadEscrowTest is Test {
         usdc.approve(address(escrow), type(uint256).max);
     }
 
+    /// Opens with the account's signed maximum equal to the current quote (what every caller does).
     function _open(address who, uint256 amount, bytes32 orderRef) internal returns (uint256) {
+        (,, uint256 total) = escrow.quote(amount);
         vm.prank(who);
-        return escrow.open(CARD, amount, orderRef);
+        return escrow.open(CARD, amount, total, orderRef);
+    }
+
+    /// As `_open`, expecting `err` (the quote is read first, so the expectation applies to `open`).
+    function _openReverts(address who, uint256 amount, bytes32 orderRef, bytes memory err) internal {
+        (,, uint256 total) = escrow.quote(amount);
+        vm.prank(who);
+        vm.expectRevert(err);
+        escrow.open(CARD, amount, total, orderRef);
     }
 
     function _ref(uint256 n) internal pure returns (bytes32) {
@@ -86,20 +96,38 @@ contract ReloadEscrowTest is Test {
         ReloadEscrow.Config memory c = _defaultConfig();
         IERC20 u = IERC20(address(usdc));
         vm.expectRevert(ReloadEscrow.ZeroAddress.selector);
-        new ReloadEscrow(IERC20(address(0)), settlement, feeSplitter, admin, c);
+        new ReloadEscrow(IERC20(address(0)), settlement, feeSplitter, admin, c, 1);
         vm.expectRevert(ReloadEscrow.ZeroAddress.selector);
-        new ReloadEscrow(u, address(0), feeSplitter, admin, c);
+        new ReloadEscrow(u, address(0), feeSplitter, admin, c, 1);
         vm.expectRevert(ReloadEscrow.ZeroAddress.selector);
-        new ReloadEscrow(u, settlement, address(0), admin, c);
+        new ReloadEscrow(u, settlement, address(0), admin, c, 1);
         vm.expectRevert(ReloadEscrow.ZeroAddress.selector);
-        new ReloadEscrow(u, settlement, feeSplitter, address(0), c);
+        new ReloadEscrow(u, settlement, feeSplitter, address(0), c, 1);
+    }
+
+    function test_constructor_revertsOnZeroFirstId() public {
+        vm.expectRevert(ReloadEscrow.InvalidFirstId.selector);
+        new ReloadEscrow(IERC20(address(usdc)), settlement, feeSplitter, admin, _defaultConfig(), 0);
+    }
+
+    function test_firstOrderId_isFirstId() public {
+        assertEq(_open(alice, 50e6, _ref(1)), 1); // the default escrow starts at 1, as before
+
+        escrow = new ReloadEscrow(IERC20(address(usdc)), settlement, feeSplitter, admin, _defaultConfig(), 4242);
+        assertEq(escrow.nextId(), 4242);
+        _fund(alice, 1_000e6);
+        uint256 id = _open(alice, 50e6, _ref(1));
+        assertEq(id, 4242);
+        assertEq(escrow.orders(id).account, alice);
+        assertEq(_open(alice, 50e6, _ref(2)), 4243);
+        assertEq(escrow.nextId(), 4244);
     }
 
     function test_constructor_revertsOnInvalidConfig() public {
         ReloadEscrow.Config memory c = _defaultConfig();
         c.minReload = 0;
         vm.expectRevert(ReloadEscrow.InvalidConfig.selector);
-        new ReloadEscrow(IERC20(address(usdc)), settlement, feeSplitter, admin, c);
+        new ReloadEscrow(IERC20(address(usdc)), settlement, feeSplitter, admin, c, 1);
     }
 
     // ---------------------------------------------------------------- config validation (every clause)
@@ -211,13 +239,21 @@ contract ReloadEscrowTest is Test {
     }
 
     function test_open_revertsBelowMinimum() public {
-        vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.AmountOutOfRange.selector, 10e6 - 1, 10e6, 500e6));
-        _open(alice, 10e6 - 1, _ref(1));
+        _openReverts(
+            alice,
+            10e6 - 1,
+            _ref(1),
+            abi.encodeWithSelector(ReloadEscrow.AmountOutOfRange.selector, 10e6 - 1, 10e6, 500e6)
+        );
     }
 
     function test_open_revertsAbovePerReload() public {
-        vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.AmountOutOfRange.selector, 500e6 + 1, 10e6, 500e6));
-        _open(alice, 500e6 + 1, _ref(1));
+        _openReverts(
+            alice,
+            500e6 + 1,
+            _ref(1),
+            abi.encodeWithSelector(ReloadEscrow.AmountOutOfRange.selector, 500e6 + 1, 10e6, 500e6)
+        );
     }
 
     function test_open_acceptsExactBounds() public {
@@ -228,8 +264,12 @@ contract ReloadEscrowTest is Test {
     function test_open_revertsOverAccountDayCap() public {
         _open(alice, 500e6, _ref(1));
         _open(alice, 500e6, _ref(2)); // exactly at 1_000e6
-        vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.AccountDayCapExceeded.selector, 1_000e6 + 10e6, 1_000e6));
-        _open(alice, 10e6, _ref(3));
+        _openReverts(
+            alice,
+            10e6,
+            _ref(3),
+            abi.encodeWithSelector(ReloadEscrow.AccountDayCapExceeded.selector, 1_000e6 + 10e6, 1_000e6)
+        );
         // another account is unaffected
         _open(bob, 10e6, _ref(1));
     }
@@ -242,8 +282,12 @@ contract ReloadEscrowTest is Test {
             _open(a, 500e6, _ref(1));
             _open(a, 500e6, _ref(2));
         }
-        vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.GlobalDayCapExceeded.selector, 5_000e6 + 10e6, 5_000e6));
-        _open(alice, 10e6, _ref(1));
+        _openReverts(
+            alice,
+            10e6,
+            _ref(1),
+            abi.encodeWithSelector(ReloadEscrow.GlobalDayCapExceeded.selector, 5_000e6 + 10e6, 5_000e6)
+        );
     }
 
     function test_open_dayRolloverResetsCaps() public {
@@ -256,8 +300,7 @@ contract ReloadEscrowTest is Test {
 
     function test_open_revertsOnReusedOrderRef() public {
         _open(alice, 10e6, _ref(1));
-        vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.OrderRefUsed.selector, _ref(1)));
-        _open(alice, 10e6, _ref(1));
+        _openReverts(alice, 10e6, _ref(1), abi.encodeWithSelector(ReloadEscrow.OrderRefUsed.selector, _ref(1)));
         // same ref from another account is fine
         _open(bob, 10e6, _ref(1));
     }
@@ -265,20 +308,19 @@ contract ReloadEscrowTest is Test {
     function test_open_revertsOnZeroCardRef() public {
         vm.prank(alice);
         vm.expectRevert(ReloadEscrow.ZeroRef.selector);
-        escrow.open(bytes32(0), 10e6, _ref(1));
+        escrow.open(bytes32(0), 10e6, 10.15e6, _ref(1));
     }
 
     function test_open_revertsOnZeroOrderRef() public {
         vm.prank(alice);
         vm.expectRevert(ReloadEscrow.ZeroRef.selector);
-        escrow.open(CARD, 10e6, bytes32(0));
+        escrow.open(CARD, 10e6, 10.15e6, bytes32(0));
     }
 
     function test_open_revertsWhenPaused() public {
         vm.prank(pauser);
         escrow.pause();
-        vm.expectRevert(Pausable.EnforcedPause.selector);
-        _open(alice, 10e6, _ref(1));
+        _openReverts(alice, 10e6, _ref(1), abi.encodeWithSelector(Pausable.EnforcedPause.selector));
     }
 
     function test_open_revertsWithoutAllowance() public {
@@ -287,7 +329,72 @@ contract ReloadEscrowTest is Test {
         vm.expectRevert(
             abi.encodeWithSelector(IERC20Errors.ERC20InsufficientAllowance.selector, address(escrow), 0, 10.15e6)
         );
-        escrow.open(CARD, 10e6, _ref(1));
+        escrow.open(CARD, 10e6, 10.15e6, _ref(1));
+    }
+
+    // ---------------------------------------------------------------- the account's signed maximum (maxTotal)
+
+    function _inflatedConfig() internal pure returns (ReloadEscrow.Config memory c) {
+        c = _defaultConfig();
+        c.minReload = 1;
+        c.costFlat = 100e6; // MAX_COST_FLAT
+        c.costBps = 1_000;
+        c.feeBps = 1_000;
+    }
+
+    function test_open_maxTotalExactlyTheTotalSucceeds() public {
+        _withIzipayCost();
+        (,, uint256 total) = escrow.quote(100e6);
+        uint256 before = usdc.balanceOf(alice);
+        vm.prank(alice);
+        uint256 id = escrow.open(CARD, 100e6, total, _ref(1));
+        assertEq(usdc.balanceOf(alice), before - total);
+        assertEq(escrow.openTotal(), total);
+        assertEq(uint256(escrow.orders(id).amount) + escrow.orders(id).cost + escrow.orders(id).fee, total);
+    }
+
+    function test_open_revertsWhenTotalAboveMaxTotal() public {
+        _withIzipayCost();
+        (,, uint256 total) = escrow.quote(100e6);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.TotalAboveMax.selector, total, total - 1));
+        escrow.open(CARD, 100e6, total - 1, _ref(1));
+    }
+
+    /// An escrow admin raises cost and fee to the bounds (48 h later): an `open` whose maximum was signed under the
+    /// old terms takes nothing.
+    function test_open_maxTotalFromOldConfigRevertsAfterInflation() public {
+        (,, uint256 oldTotal) = escrow.quote(1);
+        vm.prank(admin);
+        escrow.proposeConfig(_inflatedConfig());
+        vm.warp(block.timestamp + 48 hours);
+        escrow.executeConfig();
+        (,, uint256 newTotal) = escrow.quote(1);
+        assertEq(newTotal, 1 + (1 + 100e6) + 1); // ceil'd 10 % cost + $100 flat, ceil'd 10 % fee
+
+        uint256 before = usdc.balanceOf(alice);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.TotalAboveMax.selector, newTotal, oldTotal));
+        escrow.open(CARD, 1, oldTotal, _ref(1));
+        assertEq(usdc.balanceOf(alice), before);
+        assertEq(usdc.balanceOf(address(escrow)), 0);
+    }
+
+    function testFuzz_open_neverPullsMoreThanMaxTotal(uint256 amount, uint256 maxTotal) public {
+        _withIzipayCost();
+        amount = bound(amount, 10e6, 500e6);
+        (,, uint256 total) = escrow.quote(amount);
+        maxTotal = bound(maxTotal, amount, total + 10e6);
+        uint256 before = usdc.balanceOf(alice);
+        vm.prank(alice);
+        if (maxTotal < total) {
+            vm.expectRevert(abi.encodeWithSelector(ReloadEscrow.TotalAboveMax.selector, total, maxTotal));
+            escrow.open(CARD, amount, maxTotal, _ref(1));
+        } else {
+            escrow.open(CARD, amount, maxTotal, _ref(1));
+            assertEq(before - usdc.balanceOf(alice), total); // exactly the total, never the maximum
+        }
+        assertLe(before - usdc.balanceOf(alice), maxTotal);
     }
 
     // ---------------------------------------------------------------- fill

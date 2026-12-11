@@ -37,7 +37,7 @@ import { setupE2e, writePrivate } from './lib/e2e-env';
 
 const ROOT = join(import.meta.dir, '..');
 const escrowAbi = parseAbi([
-  'function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) returns (uint256)',
+  'function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) returns (uint256)',
   'function quote(uint256 amount) view returns (uint256 cost, uint256 fee, uint256 total)',
 ]);
 const erc20 = parseAbi([
@@ -157,11 +157,17 @@ async function main() {
     });
     const open = async (usd: string) => {
       const amount = parseUnits(usd, 6);
+      const [, , maxTotal] = await publicClient.readContract({
+        address: d.reloadEscrow,
+        abi: escrowAbi,
+        functionName: 'quote',
+        args: [amount],
+      });
       const hash = await relayer.writeContract({
         address: d.reloadEscrow,
         abi: escrowAbi,
         functionName: 'open',
-        args: [card.cardRef, amount, keccak256(toHex(`m5-${usd}-${Date.now()}`))],
+        args: [card.cardRef, amount, maxTotal, keccak256(toHex(`m5-${usd}-${Date.now()}`))],
       });
       const receipt = await publicClient.waitForTransactionReceipt({ hash });
       await until(

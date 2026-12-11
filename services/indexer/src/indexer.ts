@@ -11,7 +11,7 @@ import type { ZeltoDeployment } from '@zelto/chain';
 import { chainLogs, type Db, indexerState } from '@zelto/db';
 import { and, asc, eq, gte, lte, sql } from 'drizzle-orm';
 import type { Address } from 'viem';
-import { contractsOf, decodeLog, type LogRow } from './decode';
+import { contractsOf, decodeLog, type LogRow, wanted } from './decode';
 import { applyLog, clearProjections } from './project';
 import type { LogSource, RawLog } from './source';
 
@@ -102,9 +102,11 @@ export class Indexer {
     const to = bounded ?? head;
     const finalized = reportedFinal > state.finalizedBlock ? reportedFinal : state.finalizedBlock;
 
-    const fetched = logs.sort((x, y) =>
-      x.blockNumber === y.blockNumber ? x.logIndex - y.logIndex : x.blockNumber < y.blockNumber ? -1 : 1,
-    );
+    const fetched = logs
+      .filter((l) => wanted(this.contracts, l))
+      .sort((x, y) =>
+        x.blockNumber === y.blockNumber ? x.logIndex - y.logIndex : x.blockNumber < y.blockNumber ? -1 : 1,
+      );
 
     // Compare the re-read part (already indexed blocks) with what is stored.
     this.stage = 'read-stored';

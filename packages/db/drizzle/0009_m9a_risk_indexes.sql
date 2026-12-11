@@ -1,0 +1,2 @@
+CREATE INDEX "chain_logs_usdc_to_idx" ON "chain_logs" USING btree (lower("args"->>'to')) WHERE "chain_logs"."contract" = 'usdc' and "chain_logs"."event" = 'Transfer';--> statement-breakpoint
+CREATE UNIQUE INDEX "risk_events_deposit_hit_uq" ON "risk_events" USING btree (("detail"->>'tx'),("detail"->>'logIndex')) WHERE "risk_events"."kind" = 'deposit_hit';

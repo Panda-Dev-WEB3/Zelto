@@ -39,7 +39,7 @@ export async function testDb() {
   const conn = connect(TEST_DATABASE_URL);
   const reset = () =>
     conn.db.execute(
-      sql`truncate payments, pending_ops, passkey_challenges, passkeys, chain_logs, indexer_state, cashback_leaves, cashback_runs, card_txns, autoreload_runs, autoreload_policies, card_topups, provider_events, cards, fees, reload_orders, cashback_claims, cashback_epochs, stakes, auth_challenges, accounts`,
+      sql`truncate risk_holds, risk_events, deposits, screen_list, payments, pending_ops, passkey_challenges, passkeys, chain_logs, indexer_state, cashback_leaves, cashback_runs, card_txns, autoreload_runs, autoreload_policies, card_topups, provider_events, cards, fees, reload_orders, cashback_claims, cashback_epochs, stakes, auth_challenges, accounts`,
     );
   return { ...conn, reset };
 }

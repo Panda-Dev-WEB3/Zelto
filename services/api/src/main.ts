@@ -20,6 +20,12 @@
  *   WEB_ROOT          the built site (apps/web/site): served from this process with per-page CSP
  *   PUBLIC_RPC_URL    chain RPC the browser connects to (CSP connect-src; default the Robinhood testnet RPC)
  *   RELAYER_MIN_ETH   below this relayer balance new operations are refused as "testnet busy" (default 0.002)
+ *
+ * Risk (M9a):
+ *   TRUST_PROXY=1            read the client IP from nginx's X-Real-IP (compose sets it; the port is 127.0.0.1-only)
+ *   RISK_GEO_DB              DB-IP Country Lite MMDB (bun run risk:geo-update; the image has it); required with
+ *                            TRUST_PROXY=1, optional otherwise (no file: every IP is allowed)
+ *   RISK_BLOCKED_COUNTRIES   default CU,IR,KP,SY,RU,BY
  */
 import { SelfBundler } from '@zelto/account';
 import { IzipayClient } from '@zelto/cards';
@@ -34,6 +40,7 @@ import {
 import { connect } from '@zelto/db';
 import { runMigrations } from '@zelto/db/migrate';
 import { sandboxPayer } from '@zelto/filler';
+import { openGeo, parseBlocked } from '@zelto/risk';
 import {
   createPublicClient,
   createWalletClient,
@@ -45,6 +52,7 @@ import {
 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { createApp } from './app';
+import type { RiskServices } from './risk';
 import { createStaticSite } from './static';
 import type { ApiServices } from './trpc';
 
@@ -54,6 +62,23 @@ if (new TextEncoder().encode(secret).length < 32) throw new Error('JWT_SECRET mu
 const rpc = env.ROBINHOOD_TESTNET_RPC_URL ?? ROBINHOOD_TESTNET_RPC;
 const chain = withRpc(robinhoodTestnet, rpc);
 const client = createPublicClient({ chain, transport: http(rpc) });
+const trustProxy = env.TRUST_PROXY === '1';
+const blocked = parseBlocked(env.RISK_BLOCKED_COUNTRIES); // throws at startup on an empty or malformed list
+
+/** Region check: DB-IP Country Lite at RISK_GEO_DB; its month is logged so a stale database is visible. */
+async function riskServices(): Promise<RiskServices | undefined> {
+  const path = env.RISK_GEO_DB;
+  if (!path || !(await Bun.file(path).exists())) {
+    if (trustProxy) throw new Error('TRUST_PROXY=1 needs RISK_GEO_DB (run bun run risk:geo-update)');
+    return undefined;
+  }
+  const geo = await openGeo(path);
+  const ageDays = (Date.now() - geo.builtAt.getTime()) / 86_400_000;
+  console.log(
+    `[api] IP geolocation by DB-IP: Country Lite ${geo.builtAt.toISOString().slice(0, 7)}${ageDays > 62 ? ' (over two months old: redeploy to refresh)' : ''}`,
+  );
+  return { country: geo.country, blocked };
+}
 
 async function webServices(): Promise<ApiServices | undefined> {
   if (!env.IZIPAY_BASE_URL) return undefined;
@@ -98,6 +123,7 @@ async function webServices(): Promise<ApiServices | undefined> {
       address: relayer.account.address,
       minWei: parseEther(env.RELAYER_MIN_ETH ?? '0.002'),
     },
+    risk: await riskServices(),
   };
 }
 
@@ -124,7 +150,7 @@ const app = createApp(
     uri: env.APP_URI ?? 'http://localhost:5173',
     chainId: robinhoodTestnet.id,
   },
-  { izipayWebhookSecret: env.IZIPAY_WEBHOOK_SECRET, services, site, connect: [publicRpc] },
+  { izipayWebhookSecret: env.IZIPAY_WEBHOOK_SECRET, services, site, connect: [publicRpc], trustProxy },
 );
 const port = Number(env.PORT ?? 8787);
 Bun.serve({ hostname: env.HOST ?? '127.0.0.1', port, fetch: app.fetch });

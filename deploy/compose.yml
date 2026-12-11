@@ -16,6 +16,8 @@ x-zelto: &zelto
     DATABASE_URL: postgres://zelto:${POSTGRES_PASSWORD}@db:5432/zelto
     IZIPAY_BASE_URL: http://izipay:8090/api/v1
     IZIPAY_SANDBOX: "1"
+    # Blocked countries for card ordering and reloads (API and keeper), until izipay sends its list.
+    RISK_BLOCKED_COUNTRIES: CU,IR,KP,SY,RU,BY
 
 services:
   db:
@@ -47,6 +49,9 @@ services:
       HOST: 0.0.0.0
       PORT: "8790"
       WEB_ROOT: /app/apps/web/site
+      # The API reads the client IP from nginx's X-Real-IP; safe because the port is bound to 127.0.0.1 only.
+      # Needs the image's MMDB (RISK_GEO_DB, fetched at image build): the API refuses to start without it.
+      TRUST_PROXY: "1"
     ports: ["127.0.0.1:8790:8790"]
     depends_on:
       db: { condition: service_healthy }

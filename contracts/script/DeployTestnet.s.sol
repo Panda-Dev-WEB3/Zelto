@@ -54,7 +54,8 @@ contract DeployTestnet is Script {
                 feeBps: 150,
                 costBps: 310,
                 costFlat: 1.77e6
-            })
+            }),
+            1 // firstId
         );
         NumberRegistry registry = new NumberRegistry();
         escrow.grantRole(escrow.FILLER_ROLE(), ops);

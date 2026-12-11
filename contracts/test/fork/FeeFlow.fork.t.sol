@@ -65,7 +65,8 @@ contract FeeFlowForkTest is Test {
                 feeBps: 150,
                 costBps: 0,
                 costFlat: 0
-            })
+            }),
+            1 // firstId
         );
         registry = new NumberRegistry();
         vm.startPrank(multisig);
@@ -78,7 +79,7 @@ contract FeeFlowForkTest is Test {
         TUSDC.mint(alice, 1_000e6);
         vm.startPrank(alice);
         TUSDC.approve(address(escrow), type(uint256).max);
-        uint256 id = escrow.open(keccak256("card-alice"), 400e6, keccak256("order-1"));
+        uint256 id = escrow.open(keccak256("card-alice"), 400e6, 406e6, keccak256("order-1"));
         vm.stopPrank();
         vm.prank(filler);
         escrow.fill(id, keccak256("provider-ref-1"));

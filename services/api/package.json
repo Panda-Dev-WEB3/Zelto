@@ -18,6 +18,7 @@
     "@zelto/db": "workspace:*",
     "@zelto/filler": "workspace:*",
     "@zelto/keeper": "workspace:*",
+    "@zelto/risk": "workspace:*",
     "drizzle-orm": "0.45.4",
     "hono": "4.13.23",
     "jose": "6.2.19",

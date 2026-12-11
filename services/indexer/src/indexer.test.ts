@@ -1,6 +1,15 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, setSystemTime, test } from 'bun:test';
 import { ZELTO_EVENTS, type ZeltoContract, type ZeltoDeployment } from '@zelto/chain';
-import { accounts, cashbackClaims, cashbackEpochs, chainLogs, fees, reloadOrders, stakes } from '@zelto/db';
+import {
+  accounts,
+  cashbackClaims,
+  cashbackEpochs,
+  chainLogs,
+  deposits,
+  fees,
+  reloadOrders,
+  stakes,
+} from '@zelto/db';
 import { testDb } from '@zelto/db/testing';
 import { asc, desc, eq } from 'drizzle-orm';
 import {
@@ -11,6 +20,7 @@ import {
   encodeEventTopics,
   type Hex,
   keccak256,
+  parseAbi,
   parseUnits,
   toHex,
 } from 'viem';
@@ -109,6 +119,22 @@ const opened = (id: bigint, account: Address, amount: string, cost = 0n) =>
     deadline: 1_796_400_000n,
   });
 
+const USDC_TEST_EVENTS = parseAbi([
+  'event Transfer(address indexed from, address indexed to, uint256 value)',
+  'event Approval(address indexed owner, address indexed spender, uint256 value)',
+]);
+/** A raw log from the deployment's USDC (not a Zelto contract, so not in ZELTO_EVENTS). */
+function usdcLog(
+  eventName: 'Transfer' | 'Approval',
+  args: Record<string, unknown>,
+): ReturnType<typeof makeLog> {
+  const ev = USDC_TEST_EVENTS.find((x) => x.name === eventName) as AbiEvent;
+  const topics = encodeEventTopics({ abi: [ev], eventName, args: args as never }) as [Hex, ...Hex[]];
+  const nonIndexed = ev.inputs.filter((i) => !i.indexed);
+  const data = encodeAbiParameters(nonIndexed, nonIndexed.map((i) => args[i.name as string]) as never);
+  return { address: DEPLOYMENT.usdc, topics, data };
+}
+
 let db: Awaited<ReturnType<typeof testDb>>;
 let chain: FakeChain;
 let indexer: Indexer;
@@ -143,6 +169,52 @@ const snapshot = async () => ({
 });
 
 describe('indexer', () => {
+  test('USDC transfers to Zelto accounts become deposits; other transfers and Approvals do not', async () => {
+    await db.db.insert(accounts).values({ address: ALICE });
+    chain.mine(
+      usdcLog('Transfer', { from: BOB, to: ALICE, value: parseUnits('5', 6) }),
+      usdcLog('Transfer', { from: ALICE, to: addr(0x99), value: parseUnits('1', 6) }),
+      usdcLog('Approval', { owner: ALICE, spender: DEPLOYMENT.reloadEscrow, value: parseUnits('100', 6) }),
+    );
+    const r = await indexer.poll();
+    expect(r?.inserted).toBe(2); // the two transfers; the Approval is not stored
+    expect(await db.db.select().from(deposits)).toEqual([
+      expect.objectContaining({
+        fromAddr: BOB.toLowerCase(),
+        amount: '5.000000',
+        logIndex: 0,
+        screenedAt: null,
+      }),
+    ]);
+    chain.mine();
+    const again = await indexer.poll(); // the re-read window includes the Approval again: no false reorg
+    expect(again?.reorgFrom).toBeUndefined();
+    expect(await db.db.select().from(chainLogs)).toHaveLength(2);
+  });
+
+  test('a zero-value Transfer (anyone can emit one via transferFrom) never becomes a deposit; 1 unit does', async () => {
+    await db.db.insert(accounts).values({ address: ALICE });
+    chain.mine(usdcLog('Transfer', { from: BOB, to: ALICE, value: 0n }));
+    await indexer.poll();
+    expect(await db.db.select().from(deposits)).toEqual([]);
+    chain.mine(usdcLog('Transfer', { from: BOB, to: ALICE, value: 1n }));
+    await indexer.poll();
+    expect(await db.db.select().from(deposits)).toEqual([expect.objectContaining({ amount: '0.000001' })]);
+  });
+
+  test('a reorg rebuilds deposits from the kept logs', async () => {
+    await db.db.insert(accounts).values({ address: ALICE });
+    chain.mine(usdcLog('Transfer', { from: BOB, to: ALICE, value: parseUnits('5', 6) }));
+    const n = chain.mine(usdcLog('Transfer', { from: BOB, to: ALICE, value: parseUnits('7', 6) }));
+    await indexer.poll();
+    expect(await db.db.select().from(deposits)).toHaveLength(2);
+    chain.reorgFrom(n);
+    chain.mine();
+    const r = await indexer.poll();
+    expect(r?.reorgFrom).toBe(n);
+    expect((await db.db.select().from(deposits)).map((d) => d.amount)).toEqual(['5.000000']);
+  });
+
   test('reload opened then filled lands in reload_orders and fees', async () => {
     chain.mine(opened(1n, ALICE, '100', 4_870_000n));
     const r1 = await indexer.poll();

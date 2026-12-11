@@ -30,7 +30,8 @@ import { writePrivate } from './lib/e2e-env';
 const N = Number(process.env.M4_RELOADS ?? 20);
 const log = (...a: unknown[]) => console.log('[m4]', ...a);
 const escrowAbi = parseAbi([
-  'function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) returns (uint256)',
+  'function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) returns (uint256)',
+  'function quote(uint256 amount) view returns (uint256 cost, uint256 fee, uint256 total)',
   'function fill(uint256 id, bytes32 providerRefHash)',
 ]);
 const usdcAbi = parseAbi([
@@ -138,13 +139,19 @@ async function main() {
     };
 
     const samples: { kind: string; tx: Hex; ms: number }[] = [];
+    const [, , maxTotal] = await publicClient.readContract({
+      address: d.reloadEscrow,
+      abi: escrowAbi,
+      functionName: 'quote',
+      args: [parseUnits('5', 6)],
+    });
     for (let i = 0; i < N; i++) {
       const orderRef = keccak256(toHex(`m4-${Date.now()}-${i}`));
       const hash = await wallet.writeContract({
         address: d.reloadEscrow,
         abi: escrowAbi,
         functionName: 'open',
-        args: [keccak256(toHex('m4-card')), parseUnits('5', 6), orderRef],
+        args: [keccak256(toHex('m4-card')), parseUnits('5', 6), maxTotal, orderRef],
       });
       const receipt = await publicClient.waitForTransactionReceipt({ hash, pollingInterval: 50 });
       const t0 = Date.now();

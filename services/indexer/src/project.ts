@@ -7,6 +7,7 @@ import {
   cashbackClaims,
   cashbackEpochs,
   type Db,
+  deposits,
   fees,
   PROJECTION_TABLES,
   reloadOrders,
@@ -145,6 +146,31 @@ export async function applyLog(tx: Tx, row: LogRow): Promise<void> {
         .update(stakes)
         .set({ amount: sql`${stakes.amount} - ${zelt(a.amount as string)}`, updatedTx: row.txHash })
         .where(eq(stakes.account, getAddress(a.account as string)));
+      return;
+    }
+    case 'usdc.Transfer': {
+      // A zero-value Transfer is not a deposit: anyone can emit one from any address (transferFrom(x, victim, 0)
+      // needs no allowance), which would otherwise put a victim's account on hold.
+      if (BigInt(a.value as string) === 0n) return;
+      // Only transfers to existing Zelto accounts; never create an account here. Transfers that arrived before the
+      // account existed are projected by the risk service's syncDeposits (services/risk/src/jobs.ts).
+      const [acct] = await tx
+        .select({ id: accounts.id })
+        .from(accounts)
+        .where(eq(accounts.address, getAddress(a.to as string)));
+      if (!acct) return;
+      await tx
+        .insert(deposits)
+        .values({
+          tx: row.txHash,
+          logIndex: row.logIndex,
+          accountId: acct.id,
+          fromAddr: (a.from as string).toLowerCase(),
+          amount: usdc(a.value as string),
+          block: row.blockNumber,
+          at: row.blockTime,
+        })
+        .onConflictDoNothing();
       return;
     }
     default:

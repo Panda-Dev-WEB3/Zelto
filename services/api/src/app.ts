@@ -4,6 +4,7 @@ import { sql } from 'drizzle-orm';
 import { Hono } from 'hono';
 import { type AuthConfig, sessionOf } from './auth';
 import { securityHeaders } from './headers';
+import { clientIp } from './risk';
 import { appRouter } from './router';
 import type { StaticSite } from './static';
 import type { ApiServices } from './trpc';
@@ -17,6 +18,8 @@ export type AppOptions = {
   site?: StaticSite;
   /** Extra origins the browser may connect to (the chain RPC), for the CSP. */
   connect?: string[];
+  /** Read the client IP from X-Real-IP (set by nginx). Only behind the proxy: TRUST_PROXY=1. */
+  trustProxy?: boolean;
 };
 
 /** The HTTP app: tRPC under /trpc, the supplier webhook, /health, /healthz and (with `site`) the website. */
@@ -57,6 +60,7 @@ export function createApp(auth: AuthConfig, opts: AppOptions = {}) {
           account: session?.account ?? null,
           passkey: session?.passkey ?? null,
           svc: opts.services,
+          ip: clientIp(req.headers, opts.trustProxy ?? false),
         };
       },
       // Account data and card details must never sit in a cache.

@@ -1,7 +1,7 @@
 import React from 'react';
 import {I} from './components';
 import {CONFIG} from './config';
-import {money,shortAddress,unitsToCents,zeltoNumber} from './model';
+import {capLine,money,PER_RELOAD_COPY,reloadBlocker,shortAddress,unitsToCents,zeltoNumber} from './model';
 
 const TITLES={fund:'Add USDC',pay:'Pay with Zelto',reload:'Reload your card',freeze:'Freeze reloads?',unfreeze:'Unfreeze reloads?',rules:'Auto-reload',claim:'Claim weekly cashback',profile:'Your account',notifications:'Your notifications',addPasskey:'Add a passkey',removePasskey:'Remove your second passkey?'};
 const plain=v=>String(Number(v));
@@ -14,9 +14,9 @@ export function DialogBody(p){
  let body=null;
  if(modal==='reload'){
   body=<form onSubmit={e=>{e.preventDefault();if(busy)return;quote?act('reload',quote):act('quote',new FormData(e.currentTarget).get('amount'));}}>
-   {!quote&&<><label>Amount · USD<input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required autoFocus/></label><p className="muted">Available account balance: {money(s.balance)} USDC. The fee and the card supplier’s cost are shown before you confirm.</p></>}
+   {!quote&&<>{reloadBlocker(s)&&<p className="form-error" role="status">{reloadBlocker(s)}</p>}<label>Amount · USD<input name="amount" type="number" min="0.01" step="0.01" placeholder="0.00" required autoFocus/></label><p className="muted">Available account balance: {money(s.balance)} USDC.{s.capLeft!==null&&!reloadBlocker(s)&&<> {capLine(s.capLeft)}.</>} The fee and the card supplier’s cost are shown before you confirm.</p></>}
    {quote&&<><dl className="facts"><div><dt>Credited to your card</dt><dd>{money(unitsToCents(quote.amount))} USD</dd></div><div><dt>Card supplier cost</dt><dd>{money(unitsToCents(quote.cost))} USDC</dd></div><div><dt>Zelto fee</dt><dd>{money(unitsToCents(quote.fee))} USDC</dd></div><div><dt>Total from your account</dt><dd>{money(unitsToCents(quote.total))} USDC</dd></div><div><dt>If not filled in time</dt><dd>Refundable after {Math.round(quote.timeoutS/60)} minutes</dd></div></dl><button type="button" className="text-button" onClick={()=>setQuote(null)}>Edit amount</button></>}
-   {err}<button className="pill-button primary submit-button" disabled={busy}>{busy?'Confirm with your passkey…':quote?'Confirm reload':'Review details'}</button></form>;
+   {err}<button className="pill-button primary submit-button" disabled={busy||(!quote&&!!reloadBlocker(s))}>{busy?'Confirm with your passkey…':quote?'Confirm reload':'Review details'}</button></form>;
  }
  else if(modal==='fund')body=<><p>Send USDC on {CONFIG.chainName} to your account address. It arrives in your account balance; reload your card separately when you need it.</p><p className="account-number address">{s.address}</p><button className="pill-button" onClick={()=>copy(s.address)}>Copy address</button>{CONFIG.testnet&&<div className="fund-panel"><h3>Test network</h3><p>Get 100 test USDC to try Zelto. Test USDC has no value.</p>{err}<button className="pill-button primary" disabled={busy} onClick={()=>act('faucet')}>{busy?'Confirm with your passkey…':'Get 100 test USDC'}</button></div>}</>;
  else if(modal==='freeze')body=<><p>No new reloads will reach your card and auto-reload is turned off. Your account balance stays under your control.</p><p className="muted">Your card’s current balance can still be spent: the card issuer does not offer card-level freezing yet.</p>{err}<button className="pill-button primary submit-button" disabled={busy} onClick={()=>act('freeze')}>{busy?'Freezing…':'Freeze reloads'}</button></>;
@@ -34,8 +34,8 @@ export function DialogBody(p){
   if(!a?.available)body=<p>Auto-reload is not available on this network yet.</p>;
   else body=<form onSubmit={e=>{e.preventDefault();if(busy)return;act('autoreload',Object.fromEntries(new FormData(e.currentTarget)));}}>
    <p>When your card falls below the floor, Zelto tops it back up to the target from your account balance: only to your own card, within the limits below, until the permission ends.</p>
-   <div className="form-grid"><label>Floor · USD<input name="floor" type="number" min="0.01" step="0.01" defaultValue={plain(r?.floor??d.floor)} required/></label><label>Target · USD<input name="target" type="number" min="0.01" step="0.01" defaultValue={plain(r?.target??d.target)} required/></label><label>Most per reload · USD<input name="maxPerReload" type="number" min="0.01" step="0.01" defaultValue={plain(r?.maxPerReload??d.maxPerReload)} required/></label><label>Daily cap · USD<input name="dailyCap" type="number" min="0.01" step="0.01" defaultValue={plain(r?.dailyCap??d.dailyCap)} required/></label><label>Ends after · days<input name="days" type="number" min="1" max={l.maxDays} step="1" defaultValue={d.days} required/></label></div>
-   <p className="muted">Each reload costs the usual fee. Limits: up to ${money(Number(l.perReload)*100)} per reload and ${money(Number(l.perAccountDay)*100)} a day. Freezing reloads turns auto-reload off.</p>
+   <div className="form-grid"><label>Floor · USD<input name="floor" type="number" min="0.01" step="0.01" defaultValue={plain(r?.floor??d.floor)} required/></label><label>Target · USD<input name="target" type="number" min="0.01" step="0.01" defaultValue={plain(r?.target??d.target)} required/></label><label>Most per reload, fees included · USD<input name="maxPerReload" type="number" min="0.01" step="0.01" defaultValue={plain(r?.maxPerReload??d.maxPerReload)} required/></label><label>Daily cap, fees included · USD<input name="dailyCap" type="number" min="0.01" step="0.01" defaultValue={plain(r?.dailyCap??d.dailyCap)} required/></label><label>Ends after · days<input name="days" type="number" min="1" max={l.maxDays} step="1" defaultValue={d.days} required/></label></div>
+   <p className="muted">Each reload costs the usual fee, and your limits count it. {PER_RELOAD_COPY(l)} Freezing reloads turns auto-reload off.</p>
    {s.frozen&&<p className="form-error">Unfreeze reloads first.</p>}
    {err}<button className="pill-button primary submit-button" disabled={busy||s.frozen}>{busy?'Confirm with your passkey…':a.on?'Save new rules':'Turn on auto-reload'}</button>
    {a.on&&<button type="button" className="text-button" disabled={busy} onClick={()=>act('autoreloadOff')}>Turn off auto-reload</button>}

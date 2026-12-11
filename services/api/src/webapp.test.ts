@@ -11,7 +11,7 @@ import {
 } from '@zelto/account';
 import { IzipayClient } from '@zelto/cards';
 import { deploymentFor } from '@zelto/chain';
-import { devicePublicKey, fromB64url, newDeviceKey, openFromServer } from '@zelto/client';
+import { decodeKernelCalls, devicePublicKey, fromB64url, newDeviceKey, openFromServer } from '@zelto/client';
 import {
   accounts,
   autoreloadRuns,
@@ -21,13 +21,25 @@ import {
   payments,
   pendingOps,
   reloadOrders,
+  riskEvents,
 } from '@zelto/db';
 import { testDb } from '@zelto/db/testing';
 import { sandboxPayer } from '@zelto/filler';
 import { createMock } from '@zelto/izipay-mock';
+import { logEvent, setHold } from '@zelto/risk';
 import { eq } from 'drizzle-orm';
 import { PDFDocument } from 'pdf-lib';
-import { type Address, getAddress, type Hex, keccak256, toHex } from 'viem';
+import {
+  type Address,
+  decodeFunctionData,
+  erc20Abi,
+  getAddress,
+  type Hex,
+  isAddressEqual,
+  keccak256,
+  parseAbi,
+  toHex,
+} from 'viem';
 import type { UserOperation } from 'viem/account-abstraction';
 import { createApp } from './app';
 import type { AuthConfig } from './auth';
@@ -103,6 +115,11 @@ beforeEach(async () => {
       getCode: async () => chain.code,
       getBalance: async () => chain.balance ?? 10n ** 18n,
       getBlock: async () => ({ timestamp: BigInt(Math.floor(clock.getTime() / 1000)) }),
+      estimateFeesPerGas: async () => ({ maxFeePerGas: 2n, maxPriorityFeePerGas: 1n }),
+      request: async ({ method }: { method: string }) => {
+        if (method === 'eth_chainId') return '0xb626';
+        throw new Error(`unexpected request ${method}`);
+      },
       readContract: async ({
         functionName,
         args,
@@ -140,14 +157,17 @@ beforeEach(async () => {
   };
 });
 
-function client(token?: string) {
-  const app = createApp(auth, { services: svc });
+function client(token?: string, opts: { ip?: string; trustProxy?: boolean } = {}) {
+  const app = createApp(auth, { services: svc, trustProxy: opts.trustProxy ?? true });
+  const headers: Record<string, string> = {};
+  if (token) headers.authorization = `Bearer ${token}`;
+  if (opts.ip) headers['x-real-ip'] = opts.ip;
   return createTRPCClient<AppRouter>({
     links: [
       httpLink({
         url: 'http://api.test/trpc',
         fetch: async (input, init) => app.fetch(new Request(input as RequestInfo, init as RequestInit)),
-        headers: token ? { authorization: `Bearer ${token}` } : {},
+        headers,
       }),
     ],
   });
@@ -452,6 +472,15 @@ describe('ops.submit', () => {
 // ------------------------------------------------------------------ M8b
 
 const V2 = '0x66c6DDc8e1ad22c9Ad771BBB4AccE8c05e110873' as Address;
+/** ReloadEscrow.quote on ESCROW_CONFIG's terms (cost = $1.77 + 3.10%, fee = 1.50%, both rounded up). */
+const testnetQuote = ([a]: readonly unknown[]) => {
+  const amount = a as bigint;
+  const up = (x: bigint, bps: bigint) => (x * bps + 9_999n) / 10_000n;
+  const cost = 1_770_000n + up(amount, 310n);
+  const fee = up(amount, 150n);
+  return [cost, fee, amount + cost + fee];
+};
+
 const ESCROW_CONFIG = {
   minReload: 5_000_000n,
   perReload: 500_000_000n,
@@ -550,7 +579,7 @@ describe('M8b: Zelto numbers and payments', () => {
 describe('M8b: auto-reload settings', () => {
   beforeEach(() => {
     svc.keeperSecret = new Uint8Array(32).fill(7);
-    chain.reads = { config: () => ESCROW_CONFIG, numberOf: () => 0 };
+    chain.reads = { config: () => ESCROW_CONFIG, numberOf: () => 0, quote: testnetQuote };
   });
 
   test('get: off by default, with defaults and the escrow limits; unavailable without the keeper secret', async () => {
@@ -559,6 +588,7 @@ describe('M8b: auto-reload settings', () => {
     const r = await me.autoreload.get.query();
     expect(r).toMatchObject({ available: true, on: false, rules: null });
     expect(r.limits).toMatchObject({
+      minPerReload: '7.00', // quote($5).total on the testnet terms: the caps include costs and fees
       perReload: '500',
       perAccountDay: '1000',
       maxTarget: '10000',
@@ -580,6 +610,12 @@ describe('M8b: auto-reload settings', () => {
     expect(await bad({ floor: '0' })).toBe('BAD_REQUEST');
     expect(await bad({ target: '10000.01' })).toBe('BAD_REQUEST');
     expect(await bad({ maxPerReload: '4' })).toBe('BAD_REQUEST'); // under the escrow minimum
+    expect(await bad({ maxPerReload: '6.99' })).toBe('BAD_REQUEST'); // a $5 reload costs $7.00 with fees
+    const why = await me.autoreload.build.mutate({ ...DEFAULT_RULES, maxPerReload: '6.99' }).then(
+      () => 'ok',
+      (e) => (e as Error).message,
+    );
+    expect(why).toBe('each reload must allow at least $7.00, fees included');
     expect(await bad({ maxPerReload: '501', dailyCap: '600' })).toBe('BAD_REQUEST');
     expect(await bad({ dailyCap: '100' })).toBe('BAD_REQUEST'); // under the per-reload maximum
     expect(await bad({ dailyCap: '1001' })).toBe('BAD_REQUEST');
@@ -818,5 +854,201 @@ describe('M8b: statements', () => {
     expect(csv).toContain('TESTNET');
     for (const word of ['earn', 'bank', 'deposit', 'yield', 'guaranteed', 'prepaid', 'anonymous'])
       expect(csv.toLowerCase()).not.toContain(word);
+  });
+});
+
+describe('M9a: risk controls', () => {
+  const IR = '203.0.113.7';
+  const US = '198.51.100.7';
+  const PAUSED = 'FORBIDDEN: Reloads are paused on this account. Contact Zelto support.';
+  const REGION = "FORBIDDEN: Card ordering and reloads aren't available in your region.";
+  const msg = (p: Promise<unknown>) =>
+    p.then(
+      () => 'ok',
+      (e) => (e instanceof TRPCClientError ? `${e.data?.code}: ${e.message}` : String(e)),
+    );
+  const hold = async (accountId: string) =>
+    setHold(db.db, {
+      accountId,
+      reason: 'test',
+      eventId: await logEvent(db.db, { accountId, kind: 'hold_set', action: 'hold', detail: {} }),
+    });
+
+  beforeEach(() => {
+    svc.keeperSecret = new Uint8Array(32).fill(7);
+    svc.risk = { country: (ip) => (ip === IR ? 'IR' : ip === US ? 'US' : null), blocked: new Set(['IR']) };
+    chain.reads = {
+      config: () => ESCROW_CONFIG,
+      accountDayTotal: () => 0n,
+      quote: ([a]) => [1_000_000n, 1_000_000n, (a as bigint) + 2_000_000n],
+      balanceOf: () => 0n,
+      numberOf: () => 0,
+    };
+  });
+
+  test('a held account is refused a card, reloads and auto-reload; quote and balance say so', async () => {
+    const { pk, accountId } = await seeded();
+    await issuedCard(accountId);
+    await hold(accountId);
+    const me = client((await signIn(pk)).token);
+    const eventsBefore = await db.db.select().from(riskEvents);
+    expect(await msg(me.card.create.mutate())).toBe(PAUSED);
+    expect(await msg(me.reload.build.mutate({ amount: '20' }))).toBe(PAUSED);
+    expect(await msg(me.autoreload.build.mutate({ ...DEFAULT_RULES }))).toBe(PAUSED);
+    // a held refusal is not a new event: the hold itself is already on record
+    expect(await db.db.select().from(riskEvents)).toHaveLength(eventsBefore.length);
+    expect(await me.reload.quote.query({ amount: '20' })).toMatchObject({
+      held: true,
+      capLeft: '0',
+      blocked: false,
+    });
+    expect(await me.account.balance.query()).toMatchObject({
+      held: true,
+      regionBlocked: false,
+      capLeft: '0',
+    });
+  });
+
+  test('new account: refused above capLeft (logged); quote and balance report the cap; then the escrow cap', async () => {
+    const { pk, accountId } = await seeded();
+    await issuedCard(accountId);
+    const me = client((await signIn(pk)).token);
+    expect(await msg(me.reload.build.mutate({ amount: '300' }))).toBe(
+      'BAD_REQUEST: You can reload $250.00 more today.',
+    );
+    const [ev] = await db.db.select().from(riskEvents).where(eq(riskEvents.kind, 'velocity'));
+    expect(ev).toMatchObject({ accountId, action: 'refused' });
+    expect(await me.reload.quote.query({ amount: '300' })).toMatchObject({
+      capLeft: '250000000',
+      held: false,
+      blocked: false,
+    });
+    await db.db.insert(reloadOrders).values({
+      id: 77n,
+      accountId,
+      cardRef: '0x01',
+      amount: '100.000000',
+      cost: '0',
+      fee: '0',
+      status: 'open',
+      openedTx: '0x77',
+      openedBlock: 1n,
+      deadline: new Date(clock.getTime() + 900_000),
+      createdAt: clock,
+    });
+    expect((await me.account.balance.query()).capLeft).toBe('150000000');
+    // past the first 7 days only the escrow's per-account day cap applies
+    await db.db
+      .update(accounts)
+      .set({ createdAt: new Date(clock.getTime() - 8 * 86_400_000) })
+      .where(eq(accounts.id, accountId));
+    chain.reads = { ...chain.reads, accountDayTotal: () => 900_000_000n };
+    expect((await me.reload.quote.query({ amount: '20' })).capLeft).toBe('100000000');
+    expect(await msg(me.reload.build.mutate({ amount: '150' }))).toBe(
+      'BAD_REQUEST: You can reload $100.00 more today.',
+    );
+  });
+
+  test('a blocked-country request is refused and logged; other and unknown IPs pass; the header needs TRUST_PROXY', async () => {
+    const { pk, accountId } = await seeded();
+    await issuedCard(accountId);
+    const token = (await signIn(pk)).token;
+    const fromIR = client(token, { ip: IR });
+    expect(await msg(fromIR.card.create.mutate())).toBe(REGION);
+    expect(await msg(fromIR.reload.build.mutate({ amount: '20' }))).toBe(REGION);
+    expect(await msg(fromIR.autoreload.build.mutate({ ...DEFAULT_RULES }))).toBe(REGION);
+    expect((await fromIR.reload.quote.query({ amount: '20' })).blocked).toBe(true);
+    expect((await fromIR.account.balance.query()).regionBlocked).toBe(true);
+    const geo = await db.db.select().from(riskEvents).where(eq(riskEvents.kind, 'geo'));
+    expect(geo.map((e) => (e.detail as { place: string }).place).sort()).toEqual([
+      'autoreload.build',
+      'card.create',
+      'reload.build',
+    ]);
+    expect((await client(token, { ip: US }).reload.quote.query({ amount: '20' })).blocked).toBe(false);
+    expect((await client(token).reload.quote.query({ amount: '20' })).blocked).toBe(false);
+    const untrusted = client(token, { ip: IR, trustProxy: false });
+    expect((await untrusted.reload.quote.query({ amount: '20' })).blocked).toBe(false);
+  });
+
+  test('a region-blocked card.create leaves no card row', async () => {
+    const { pk, accountId } = await seeded();
+    const fromIR = client((await signIn(pk)).token, { ip: IR });
+    expect(await msg(fromIR.card.create.mutate())).toBe(REGION);
+    expect(await db.db.select().from(cards).where(eq(cards.accountId, accountId))).toEqual([]);
+    const geo = await db.db.select().from(riskEvents).where(eq(riskEvents.kind, 'geo'));
+    expect(geo).toEqual([expect.objectContaining({ accountId, action: 'refused' })]);
+  });
+
+  test('web-app calls record the last country at most once a minute', async () => {
+    const { pk, accountId } = await seeded();
+    const token = (await signIn(pk)).token;
+    const last = async () => (await db.db.select().from(accounts).where(eq(accounts.id, accountId)))[0];
+    await client(token, { ip: IR }).card.get.query();
+    expect(await last()).toMatchObject({ lastCountry: 'IR', lastSeenAt: clock });
+    await client(token, { ip: US }).card.get.query();
+    expect((await last())?.lastCountry).toBe('IR'); // within the minute: unchanged
+    clock = new Date(clock.getTime() + 61_000);
+    await client(token, { ip: US }).card.get.query();
+    expect((await last())?.lastCountry).toBe('US');
+    clock = new Date(clock.getTime() + 61_000);
+    await client(token).card.get.query(); // unknown IP: time only, the country stays
+    expect(await last()).toMatchObject({ lastCountry: 'US', lastSeenAt: clock });
+  });
+});
+
+describe('Task 12b: the manual reload op', () => {
+  const openAbi = parseAbi([
+    'function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) returns (uint256)',
+  ]);
+  const TOTAL = 22_000_000n; // $20 + $1 cost + $1 fee (quote stub)
+
+  /** Builds a $20 reload with the account's current USDC allowance to the escrow stubbed at `allowance`. */
+  async function built(allowance: bigint) {
+    const { pk, accountId, address } = await seeded();
+    const card = await issuedCard(accountId);
+    const asked: unknown[][] = [];
+    chain.reads = {
+      config: () => ESCROW_CONFIG,
+      accountDayTotal: () => 0n,
+      quote: ([a]) => [1_000_000n, 1_000_000n, (a as bigint) + 2_000_000n],
+      balanceOf: () => 1_000_000_000n,
+      allowance: (args, token) => {
+        asked.push([...args, token]);
+        return allowance;
+      },
+      numberOf: () => 7,
+      getNonce: () => 0n,
+    };
+    const me = client((await signIn(pk)).token);
+    const r = await me.reload.build.mutate({ amount: '20' });
+    const calls = decodeKernelCalls(r.op.callData as Hex);
+    const { reloadEscrow, usdc } = svc.deployment;
+    expect(asked).toEqual([[address, reloadEscrow, usdc]]); // the account's allowance to the escrow, on USDC
+    const opens = calls.filter((c) => isAddressEqual(c.to, reloadEscrow));
+    expect(opens.length).toBe(1);
+    const o = decodeFunctionData({ abi: openAbi, data: opens[0]?.data as Hex });
+    expect(o.args.slice(0, 3)).toEqual([card.cardRef as Hex, 20_000_000n, TOTAL]); // maxTotal = q.total
+    expect(r.summary).toMatchObject({ kind: 'reload', amount: '20000000', total: TOTAL.toString() });
+    return { calls, usdc, reloadEscrow };
+  }
+
+  test('without enough allowance: approve exactly the total, then open with maxTotal = the total', async () => {
+    const { calls, usdc, reloadEscrow } = await built(TOTAL - 1n);
+    expect(calls.length).toBe(2);
+    expect(isAddressEqual(calls[0]?.to as Address, usdc)).toBe(true);
+    const a = decodeFunctionData({ abi: erc20Abi, data: calls[0]?.data as Hex });
+    expect(a.functionName).toBe('approve');
+    expect(a.args).toEqual([reloadEscrow, TOTAL]);
+    expect(isAddressEqual(calls[1]?.to as Address, reloadEscrow)).toBe(true);
+  });
+
+  test('with the allowance already there (e.g. auto-reload): no approve, so it is not overwritten', async () => {
+    for (const allowance of [TOTAL, 2n ** 256n - 1n]) {
+      await db.reset();
+      const { calls, reloadEscrow } = await built(allowance);
+      expect(calls.length).toBe(1);
+      expect(isAddressEqual(calls[0]?.to as Address, reloadEscrow)).toBe(true);
+    }
   });
 });

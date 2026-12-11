@@ -1,5 +1,11 @@
-import { ZELTO_EVENTS, type ZeltoContract, type ZeltoDeployment } from '@zelto/chain';
-import { type Abi, type Address, decodeEventLog, getAddress } from 'viem';
+import {
+  INDEXED_EVENTS,
+  type IndexedContract,
+  ZELTO_EVENTS,
+  type ZeltoContract,
+  type ZeltoDeployment,
+} from '@zelto/chain';
+import { type Abi, type Address, decodeEventLog, getAddress, toEventSelector } from 'viem';
 import type { RawLog } from './source';
 
 /** A decoded log in storage form: args are JSON-safe (bigints as decimal strings, addresses checksummed). */
@@ -11,7 +17,7 @@ export type LogRow = {
   txHash: string;
   logIndex: number;
   address: string;
-  contract: ZeltoContract;
+  contract: IndexedContract;
   event: string;
   args: Record<string, unknown>;
 };
@@ -24,16 +30,29 @@ const toJson = (v: unknown): unknown => {
   return v;
 };
 
-/** Maps contract addresses of a deployment to the contract name used for decoding. */
-export function contractsOf(d: ZeltoDeployment): Map<string, ZeltoContract> {
-  const m = new Map<string, ZeltoContract>();
+const TRANSFER_TOPIC = toEventSelector('Transfer(address,address,uint256)');
+
+/** Maps contract addresses of a deployment to the name used for decoding (Zelto contracts + the USDC token). */
+export function contractsOf(d: ZeltoDeployment): Map<string, IndexedContract> {
+  const m = new Map<string, IndexedContract>();
   for (const name of Object.keys(ZELTO_EVENTS) as ZeltoContract[]) m.set(getAddress(d[name]), name);
+  m.set(getAddress(d.usdc), 'usdc');
   return m;
+}
+
+/**
+ * Logs worth storing: everything from Zelto's contracts, only Transfer from USDC. Filtering before the reorg
+ * comparison matters: an unstored Approval in the re-read window would otherwise look like a reorg on every poll.
+ */
+export function wanted(contracts: Map<string, IndexedContract>, log: RawLog): boolean {
+  const c = contracts.get(getAddress(log.address));
+  if (!c) return false;
+  return c !== 'usdc' || log.topics[0]?.toLowerCase() === TRANSFER_TOPIC;
 }
 
 export function decodeLog(
   chainId: number,
-  contracts: Map<string, ZeltoContract>,
+  contracts: Map<string, IndexedContract>,
   log: RawLog,
   blockTime: Date,
 ): LogRow | null {
@@ -41,7 +60,7 @@ export function decodeLog(
   if (!contract) return null;
   let decoded: { eventName: string; args: unknown };
   try {
-    decoded = decodeEventLog({ abi: ZELTO_EVENTS[contract] as Abi, topics: log.topics, data: log.data });
+    decoded = decodeEventLog({ abi: INDEXED_EVENTS[contract] as Abi, topics: log.topics, data: log.data });
   } catch {
     return null; // not one of ours (cannot happen for our own contracts; scripts/check-abis.ts guards drift)
   }

@@ -25,6 +25,7 @@ jobs:
   # Indexer (decode, projections, reorg rollback, finality) and API (sign-in, sessions) against real Postgres.
   services:
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     services:
       postgres:
         image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -83,6 +84,8 @@ jobs:
         working-directory: contracts
       - name: Indexer event ABIs match the contracts
         run: bun run check:abis
+      - name: Admin paths (every state-changing function reviewed in contracts/admin-paths.json)
+        run: bun run check:admin-paths
       - name: Tests (invariants at 10,000 runs; fork test against testnet 46630)
         run: forge test
         working-directory: contracts
@@ -96,6 +99,7 @@ jobs:
   # testnet RPC; sends nothing there): M1 on both P-256 paths, M1b second signer, M4 smart-account sign-in.
   e2e-local:
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
         image: postgres:17-alpine@sha256:f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73
@@ -142,3 +146,5 @@ jobs:
         run: bun run test:local:m8a
       - name: M8b auto-reload settings, pay a Zelto number, statements, second passkey (Chromium; local clone of 46630)
         run: bun run test:local:m8b
+      - name: M9a risk controls (hold from a listed sender, cleared by the CLI, new-account cap, blocked region; Chromium; local clone of 46630)
+        run: bun run test:local:m9a

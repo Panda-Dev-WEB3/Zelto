@@ -114,7 +114,7 @@ const passkeyDataParams = [
 ] as const;
 const vIdOf = (h: Hex) => h.toLowerCase();
 const escrowAbi = parseAbi([
-  'function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) returns (uint256)',
+  'function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) returns (uint256)',
   'function refund(uint256 id)',
 ]);
 const distributorAbi = parseAbi([
@@ -179,19 +179,25 @@ export function checkOp(op: UserOperation<'0.7'>, summary: OpSummary, ctx: OpCon
 
   switch (summary.kind) {
     case 'reload': {
+      // [approve(escrow, total), open(...)], or [open(...)] alone when the allowance is already enough (e.g. the
+      // auto-reload one). Either way the order carries the total shown as its maximum, which the escrow enforces.
       if (!ctx.cardRef) fail('no card reference to check against');
-      const a = decodeFunctionData({ abi: usdcAbi, data: to(next(), usdc).data });
-      if (a.functionName !== 'approve') fail('expected a USDC approval');
-      const [spender, approved] = a.args as [Address, bigint];
-      if (!isAddressEqual(spender, reloadEscrow)) fail('approval is not to the reload escrow');
-      if (approved !== BigInt(summary.total)) fail('approval differs from the total shown');
       if (BigInt(summary.amount) + BigInt(summary.cost) + BigInt(summary.fee) !== BigInt(summary.total))
         fail('the total does not add up');
+      const first = calls[i];
+      if (first && isAddressEqual(first.to, usdc)) {
+        const a = decodeFunctionData({ abi: usdcAbi, data: to(next(), usdc).data });
+        if (a.functionName !== 'approve') fail('expected a USDC approval');
+        const [spender, approved] = a.args as [Address, bigint];
+        if (!isAddressEqual(spender, reloadEscrow)) fail('approval is not to the reload escrow');
+        if (approved !== BigInt(summary.total)) fail('approval differs from the total shown');
+      }
       const o = decodeFunctionData({ abi: escrowAbi, data: to(next(), reloadEscrow).data });
       if (o.functionName !== 'open') fail('expected a reload order');
-      const [cardRef, amount] = o.args as [Hex, bigint, Hex];
+      const [cardRef, amount, maxTotal] = o.args as [Hex, bigint, bigint, Hex];
       if (cardRef.toLowerCase() !== ctx.cardRef?.toLowerCase()) fail('the reload is not for your card');
       if (amount !== BigInt(summary.amount)) fail('reload amount differs from the amount shown');
+      if (maxTotal !== BigInt(summary.total)) fail('the reload maximum differs from the total shown');
       break;
     }
     case 'refund': {

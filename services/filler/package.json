@@ -12,6 +12,8 @@
     "viem": "2.58.8"
   },
   "devDependencies": {
-    "@zelto/izipay-mock": "workspace:*"
+    "@zelto/izipay-mock": "workspace:*",
+    "@zelto/risk": "workspace:*",
+    "@zelto/risk-ops": "workspace:*"
   }
 }

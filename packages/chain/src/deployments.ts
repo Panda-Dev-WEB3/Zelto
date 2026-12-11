@@ -10,6 +10,8 @@ export type ZeltoDeployment = {
   usdc: Address;
   zelt: Address;
   reloadEscrow: Address;
+  /** The escrow `reloadEscrow` replaced (M9a Task 12b, RedeployReload.s.sol): paused and retired, never used again. */
+  previousReloadEscrow?: Address;
   feeSplitter: Address;
   cashbackDistributor: Address;
   zeltStaking: Address;

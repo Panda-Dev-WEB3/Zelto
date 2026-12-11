@@ -57,6 +57,20 @@
       "when": 1796499065425,
       "tag": "0007_m8b",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1796945002570,
+      "tag": "0008_m9a_risk",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1796950595918,
+      "tag": "0009_m9a_risk_indexes",
+      "breakpoints": true
     }
   ]
 }

@@ -10,7 +10,9 @@ const root = join(import.meta.dir, '..', 'site');
 async function proxy(api: URL, req: Request, url: URL): Promise<Response> {
   const target = new URL(url.pathname + url.search, api);
   const headers = new Headers();
-  for (const h of ['authorization', 'content-type', 'accept']) {
+  // x-real-ip: what nginx sets in production; forwarded here so local runs can test the region check (the API reads
+  // it only with TRUST_PROXY / trustProxy). This preview server is local-only (127.0.0.1).
+  for (const h of ['authorization', 'content-type', 'accept', 'x-real-ip']) {
     const v = req.headers.get(h);
     if (v) headers.set(h, v);
   }

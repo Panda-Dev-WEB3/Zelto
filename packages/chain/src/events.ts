@@ -57,6 +57,17 @@ export const ZELTO_EVENTS = {
 
 export type ZeltoContract = keyof typeof ZELTO_EVENTS;
 
+/**
+ * USDC's Transfer, for the deposits projection (M9a screening). USDC is not a Zelto contract: it stays out of
+ * ZELTO_EVENTS, which scripts/check-abis.ts compares with Zelto's own artifacts.
+ */
+export const USDC_EVENTS = parseAbi([
+  'event Transfer(address indexed from, address indexed to, uint256 value)',
+]);
+/** Everything the indexer decodes: Zelto's contracts plus USDC Transfer. */
+export const INDEXED_EVENTS = { ...ZELTO_EVENTS, usdc: USDC_EVENTS } as const;
+export type IndexedContract = keyof typeof INDEXED_EVENTS;
+
 /** Foundry artefact name for each indexed contract (used by scripts/check-abis.ts). */
 export const ARTIFACT_NAMES: Record<ZeltoContract, string> = {
   reloadEscrow: 'ReloadEscrow',

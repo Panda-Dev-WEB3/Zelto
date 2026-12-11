@@ -42,6 +42,7 @@ import {
   reloadOrders,
 } from '@zelto/db';
 import { issueCardFor } from '@zelto/filler';
+import { isHeld, logEvent } from '@zelto/risk';
 import { and, desc, eq, gt, gte, inArray, isNull, lt, lte, or } from 'drizzle-orm';
 import {
   type Address,
@@ -58,6 +59,7 @@ import {
 } from 'viem';
 import { z } from 'zod';
 import { AuthError, issueSession, refreshSession } from './auth';
+import { assertAllowed, capMessage, regionBlocked, reloadCapLeft } from './risk';
 import { type ApiServices, authedSvc, t, withSvc } from './trpc';
 
 export const NONCE_TTL_MS = 5 * 60_000;
@@ -71,7 +73,7 @@ const escrowAbi = parseAbi([
   'struct Config { uint128 minReload; uint128 perReload; uint128 perAccountDay; uint128 globalDay; uint64 timeout; uint16 feeBps; uint16 costBps; uint128 costFlat; }',
   'function quote(uint256 amount) view returns (uint256 cost, uint256 fee, uint256 total)',
   'function config() view returns (Config)',
-  'function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) returns (uint256)',
+  'function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) returns (uint256)',
   'function refund(uint256 id)',
 ]);
 const mintAbi = parseAbi(['function mint(address to, uint256 amount)']);
@@ -668,6 +670,7 @@ export const webRouters = {
       .from(reloadOrders)
       .where(and(eq(reloadOrders.accountId, acct.id), eq(reloadOrders.status, 'open')));
     const at = await chainTime(ctx.svc);
+    const held = await isHeld(ctx.auth.db, acct.id);
     return {
       usdc: usdc.toString(),
       cardCents,
@@ -675,6 +678,10 @@ export const webRouters = {
       chainTime: at.toISOString(),
       pendingReloads: open.reduce((s, o) => s + parseUnits(o.amount, 6), 0n).toString(),
       frozen: acct.frozen,
+      /** M9a: reload hold, request country blocked, USDC base units still reloadable today (null: unavailable). */
+      held,
+      regionBlocked: regionBlocked(ctx.svc, ctx.ip),
+      capLeft: held ? '0' : await reloadCapLeft(ctx, acct, at).then(String, () => null),
     };
   }),
 
@@ -701,6 +708,7 @@ export const cardRouter = t.router({
   create: authedSvc.mutation(async ({ ctx }) => {
     const db = ctx.auth.db;
     const acct = await accountOf(db, ctx.account);
+    await assertAllowed(ctx, acct, 'card.create');
     const existing = await cardOf(db, acct.id);
     if (existing) return { status: existing.status, cardRef: existing.cardRef as Hex };
     const c = await issueCardFor(
@@ -778,17 +786,25 @@ export const cardRouter = t.router({
 
 export const reloadRouter = t.router({
   quote: authedSvc.input(z.object({ amount: usd })).query(async ({ ctx, input }) => {
-    const q = await quoteOf(ctx.svc, input.amount);
-    const cfg = await ctx.svc.publicClient.readContract({
-      address: ctx.svc.deployment.reloadEscrow,
-      abi: escrowAbi,
-      functionName: 'config',
-    });
+    const acct = await accountOf(ctx.auth.db, ctx.account);
+    const [q, cfg, held, at] = await Promise.all([
+      quoteOf(ctx.svc, input.amount),
+      ctx.svc.publicClient.readContract({
+        address: ctx.svc.deployment.reloadEscrow,
+        abi: escrowAbi,
+        functionName: 'config',
+      }),
+      isHeld(ctx.auth.db, acct.id),
+      chainTime(ctx.svc),
+    ]);
     return {
       ...str(q),
       min: cfg.minReload.toString(),
       max: cfg.perReload.toString(),
       timeoutS: Number(cfg.timeout),
+      capLeft: (held ? 0n : await reloadCapLeft(ctx, acct, at)).toString(),
+      held,
+      blocked: regionBlocked(ctx.svc, ctx.ip),
     };
   }),
 
@@ -797,32 +813,47 @@ export const reloadRouter = t.router({
     const acct = await accountOf(db, ctx.account);
     if (acct.frozen)
       throw new TRPCError({ code: 'FORBIDDEN', message: 'the card is frozen: unfreeze it to reload' });
+    await assertAllowed(ctx, acct, 'reload.build');
     const card = await cardOf(db, acct.id);
     if (card?.status !== 'issued') bad('the card is not issued yet');
     const q = await quoteOf(ctx.svc, input.amount);
+    const left = await reloadCapLeft(ctx, acct, await chainTime(ctx.svc));
+    if (q.amount > left) {
+      await logEvent(db, {
+        accountId: acct.id,
+        kind: 'velocity',
+        action: 'refused',
+        detail: { place: 'reload.build', amount: q.amount.toString(), capLeft: left.toString() },
+      });
+      bad(capMessage(left));
+    }
     if ((await usdcBalance(ctx.svc, ctx.account)) < q.total)
       bad('not enough USDC for this reload and its fees');
     const orderRef = keccak256(toHex(crypto.getRandomValues(new Uint8Array(32))));
     const { reloadEscrow, usdc } = ctx.svc.deployment;
-    return buildOp(
-      ctx,
-      'reload',
-      [
-        {
-          to: usdc,
-          data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [reloadEscrow, q.total] }),
-        },
-        {
-          to: reloadEscrow,
-          data: encodeFunctionData({
-            abi: escrowAbi,
-            functionName: 'open',
-            args: [(card as { cardRef: Hex }).cardRef, q.amount, orderRef],
-          }),
-        },
-      ],
-      str(q),
-    );
+    const open: Call = {
+      to: reloadEscrow,
+      data: encodeFunctionData({
+        abi: escrowAbi,
+        functionName: 'open',
+        // maxTotal = the total shown: the escrow reverts rather than take more (e.g. after a fee change)
+        args: [(card as { cardRef: Hex }).cardRef, q.amount, q.total, orderRef],
+      }),
+    };
+    // Approve only when the current allowance is short. An allowance that already covers the total (auto-reload
+    // approves the maximum) is left alone: approving exactly the total would replace it, `open` would use it up, and
+    // every later automatic reload would revert.
+    const allowance = await ctx.svc.publicClient.readContract({
+      address: usdc,
+      abi: erc20Abi,
+      functionName: 'allowance',
+      args: [ctx.account, reloadEscrow],
+    });
+    const approve: Call = {
+      to: usdc,
+      data: encodeFunctionData({ abi: erc20Abi, functionName: 'approve', args: [reloadEscrow, q.total] }),
+    };
+    return buildOp(ctx, 'reload', allowance >= q.total ? [open] : [approve, open], str(q));
   }),
 
   /** The order a submitted reload op opened, once indexed, and its card top-up progress. */

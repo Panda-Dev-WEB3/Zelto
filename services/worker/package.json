@@ -10,6 +10,8 @@
     "@zelto/db": "workspace:*",
     "@zelto/filler": "workspace:*",
     "@zelto/keeper": "workspace:*",
+    "@zelto/risk": "workspace:*",
+    "@zelto/risk-ops": "workspace:*",
     "drizzle-orm": "0.45.4",
     "viem": "2.58.8"
   }

@@ -36,7 +36,8 @@ contract ReloadEscrowInvariantTest is Test {
                 feeBps: 150,
                 costBps: 310,
                 costFlat: 1.77e6
-            })
+            }),
+            1 // firstId
         );
         vm.startPrank(admin);
         escrow.grantRole(escrow.FILLER_ROLE(), filler);

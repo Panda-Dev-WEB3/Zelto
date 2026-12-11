@@ -180,8 +180,9 @@ async function main() {
       cardRef: card.cardRef,
       floor: parseUnits('50', 6),
       target: parseUnits('100', 6),
-      maxPerReload: parseUnits('100', 6),
-      dailyCap: parseUnits('150', 6),
+      // the caps bound what leaves the account, cost and fee included: a $100 reload costs about $106.37
+      maxPerReload: parseUnits('110', 6),
+      dailyCap: parseUnits('160', 6),
       expiry,
     };
     await sendCalls(
@@ -206,8 +207,8 @@ async function main() {
       cardId: card.cardId,
       floor: '50',
       target: '100',
-      dailyCap: '150',
-      maxPerReload: '100',
+      dailyCap: '160',
+      maxPerReload: '110',
       expiresAt: new Date(expiry * 1000),
       permissionId,
       keyNonce,
@@ -273,8 +274,14 @@ async function main() {
       }
       throw new Error(`${label}: VALIDATION PASSED (success=${res.success}): the session key can do this`);
     };
-    const open = (cardRef: Hex, usd: string) =>
-      openCalldata(cardRef, parseUnits(usd, 6), keccak256(toHex(`${cardRef}${usd}${Math.random()}`)));
+    /** `open` calldata; the signed maximum defaults to the amount. */
+    const open = (cardRef: Hex, usd: string, maxUsd = usd) =>
+      openCalldata(
+        cardRef,
+        parseUnits(usd, 6),
+        parseUnits(maxUsd, 6),
+        keccak256(toHex(`${cardRef}${usd}${Math.random()}`)),
+      );
     const usdcCall = (fn: 'transfer' | 'approve') =>
       encodeFunctionData({ abi: erc20Abi, functionName: fn, args: [attacker, parseUnits('10', 6)] });
     const execMode = (mode: Hex, data: Hex) =>
@@ -307,7 +314,15 @@ async function main() {
     );
     await mustBeRejected(
       'open above maxPerReload',
-      executeSingle(d.reloadEscrow, 0n, open(card.cardRef, '100.01')),
+      executeSingle(d.reloadEscrow, 0n, open(card.cardRef, '110.01')),
+    );
+    await mustBeRejected(
+      'open whose maximum total is above maxPerReload',
+      executeSingle(d.reloadEscrow, 0n, open(card.cardRef, '10', '110.01')),
+    );
+    await mustBeRejected(
+      'open whose maximum total is below its amount',
+      executeSingle(d.reloadEscrow, 0n, open(card.cardRef, '10', '9.99')),
     );
     await mustBeRejected(
       'open above the daily cap',
@@ -367,7 +382,17 @@ async function main() {
       functionName: 'remaining',
       args: [permissionId32(permissionId), account.address, day],
     });
-    if (remaining !== parseUnits('50', 6)) throw new Error(`remaining today ${remaining}, expected 50 USDC`);
+    // the policy counts the first reload's total (cost and fee included), not just its amount
+    const [, , firstTotal] = await publicClient.readContract({
+      address: d.reloadEscrow,
+      abi: parseAbi([
+        'function quote(uint256 amount) view returns (uint256 cost, uint256 fee, uint256 total)',
+      ]),
+      functionName: 'quote',
+      args: [parseUnits('100', 6)],
+    });
+    if (remaining !== rules.dailyCap - firstTotal)
+      throw new Error(`remaining today ${remaining}, expected ${rules.dailyCap - firstTotal}`);
 
     // 5. expiry (local: jump the clock past it) and revocation by the passkey
     if (env.mode === 'local') {

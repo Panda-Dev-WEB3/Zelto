@@ -185,7 +185,12 @@ async function main() {
       await A.dialog.getByRole('button', { name: button }).click();
     };
     await setRules(
-      { 'Floor · USD': '10', 'Target · USD': '30', 'Most per reload · USD': '30', 'Daily cap · USD': '60' },
+      {
+        'Floor · USD': '10',
+        'Target · USD': '30',
+        'Most per reload, fees included · USD': '40',
+        'Daily cap, fees included · USD': '100',
+      },
       'Turn on auto-reload',
     );
     await A.toast('Auto-reload is on');
@@ -241,7 +246,12 @@ async function main() {
 
     step(5, 'A changes the rules (old permission replaced in one op), then turns auto-reload off');
     await setRules(
-      { 'Floor · USD': '5', 'Target · USD': '40', 'Most per reload · USD': '40', 'Daily cap · USD': '80' },
+      {
+        'Floor · USD': '5',
+        'Target · USD': '40',
+        'Most per reload, fees included · USD': '50',
+        'Daily cap, fees included · USD': '120',
+      },
       'Save new rules',
     );
     await A.toast('New auto-reload rules saved');

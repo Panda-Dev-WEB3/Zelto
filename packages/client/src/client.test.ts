@@ -43,7 +43,7 @@ const CARD = keccak256(toHex('card'));
 const ctx: OpContext = { chainId: 46630, account: ME, contracts: C, cardRef: CARD, testnet: true };
 const abi = parseAbi([
   'function approve(address,uint256)',
-  'function open(bytes32,uint256,bytes32)',
+  'function open(bytes32,uint256,uint256,bytes32)',
   'function refund(uint256)',
   'function mint(address,uint256)',
   'function claim(uint256,address,uint256,bytes32[])',
@@ -94,9 +94,17 @@ const reload: OpSummary = {
   total: '22690000',
   claims: [],
 };
-const reloadCalls = (o: { spender?: Address; total?: bigint; card?: Hex; amount?: bigint } = {}) => [
+type ReloadTweaks = { spender?: Address; total?: bigint; card?: Hex; amount?: bigint; maxTotal?: bigint };
+const openCall = (o: ReloadTweaks = {}) =>
+  call(C.reloadEscrow, 'open', [
+    o.card ?? CARD,
+    o.amount ?? 20_000_000n,
+    o.maxTotal ?? 22_690_000n,
+    keccak256('0x01'),
+  ]);
+const reloadCalls = (o: ReloadTweaks = {}) => [
   call(C.usdc, 'approve', [o.spender ?? C.reloadEscrow, o.total ?? 22_690_000n]),
-  call(C.reloadEscrow, 'open', [o.card ?? CARD, o.amount ?? 20_000_000n, keccak256('0x01')]),
+  openCall(o),
 ];
 const refused = async (calls: Parameters<typeof opFor>[0], s: OpSummary = reload, c: OpContext = ctx) =>
   expect(opFor(calls).then((op) => checkOp(op, s, c))).rejects.toThrow(OpCheckError);
@@ -114,14 +122,29 @@ describe('op check (before the passkey signs)', () => {
     );
   });
 
+  test('a reload without the approval passes (the allowance is already there, e.g. auto-reload)', async () => {
+    expect(typeof checkOp(await opFor([openCall()]), reload, ctx)).toBe('string');
+  });
+
+  test('the order must carry the total shown as its maximum, with or without the approval', async () => {
+    await refused(reloadCalls({ maxTotal: 22_690_001n })); // more than shown: a later fee rise would be taken
+    await refused(reloadCalls({ maxTotal: 22_689_999n })); // less than shown
+    await refused([openCall({ maxTotal: 22_690_001n })]);
+    await refused([openCall({ maxTotal: 2n ** 256n - 1n })]);
+    await refused([openCall({ card: keccak256(toHex('other card')) })]);
+    await refused([openCall({ amount: 21_000_000n })]);
+  });
+
   test('every tampering is refused', async () => {
     await refused(reloadCalls({ spender: ME }));
     await refused(reloadCalls({ total: 22_690_001n }));
     await refused(reloadCalls({ card: keccak256(toHex('other card')) }));
     await refused(reloadCalls({ amount: 21_000_000n }));
     await refused([...reloadCalls(), call(C.usdc, 'transfer', [ME, 1n])]); // a hidden extra call
-    await refused([reloadCalls()[1] as never]);
+    await refused([openCall(), call(C.usdc, 'transfer', [ME, 1n])]);
+    await refused([openCall(), reloadCalls()[0] as never]); // the approval after the order
     await refused(reloadCalls(), { ...reload, total: '22690001' }); // total that does not add up
+    await refused([openCall()], { ...reload, total: '22690001' });
     await refused(reloadCalls().map((c, i) => (i === 1 ? { ...c, value: 1n } : c)));
     await refused(reloadCalls(), reload, { ...ctx, account: '0x2222222222222222222222222222222222222222' });
     const op = await opFor(reloadCalls());

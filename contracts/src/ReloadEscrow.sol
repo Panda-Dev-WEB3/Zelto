@@ -16,6 +16,8 @@ import {IReloadEscrow} from "./interfaces/IReloadEscrow.sol";
 ///   - refund: anyone, at or after the deadline, if not filled -> amount + cost + fee back to the account that opened it.
 /// Both destinations are immutable, so no admin function can change where an open order's funds go.
 /// Caps, fee and timeout change only after a 48 h delay. Pausing stops new orders only.
+/// `open` takes the account's signed maximum (`maxTotal`, normally the quoted total): a cost or fee change made after
+/// the quote makes the order revert instead of taking more than the account agreed to.
 contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard {
     using SafeERC20 for IERC20;
 
@@ -71,9 +73,11 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
     error ZeroAddress();
     error InvalidConfig();
     error ZeroRef();
+    error InvalidFirstId();
     error AmountOutOfRange(uint256 amount, uint256 min, uint256 max);
     error AccountDayCapExceeded(uint256 total, uint256 cap);
     error GlobalDayCapExceeded(uint256 total, uint256 cap);
+    error TotalAboveMax(uint256 total, uint256 maxTotal);
     error OrderRefUsed(bytes32 orderRef);
     error NotOpen(uint256 id);
     error DeadlinePassed(uint256 id);
@@ -89,7 +93,9 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
     Config internal _pending;
     uint64 internal _pendingEta; // 0 = nothing pending
 
-    uint256 public nextId = 1;
+    /// @notice The id the next order gets. Starts at the constructor's firstId (>= 1, so id 0 is never an order). A
+    /// redeployed escrow starts at the old escrow's nextId, so order ids stay unique across escrows.
+    uint256 public nextId;
     /// @notice Sum of amount + cost + fee over open orders. Equals this contract's USDC balance (barring donations).
     uint256 public openTotal;
 
@@ -98,16 +104,25 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
     mapping(uint256 day => uint256) public globalDayTotal;
     mapping(address account => mapping(bytes32 orderRef => bool)) public orderRefUsed;
 
-    constructor(IERC20 usdc_, address settlement_, address feeRecipient_, address admin, Config memory initial) {
+    constructor(
+        IERC20 usdc_,
+        address settlement_,
+        address feeRecipient_,
+        address admin,
+        Config memory initial,
+        uint256 firstId
+    ) {
         if (
             address(usdc_) == address(0) || settlement_ == address(0) || feeRecipient_ == address(0)
                 || admin == address(0)
         ) revert ZeroAddress();
+        if (firstId == 0) revert InvalidFirstId();
         _validate(initial);
         usdc = usdc_;
         settlement = settlement_;
         feeRecipient = feeRecipient_;
         _config = initial;
+        nextId = firstId;
         _grantRole(DEFAULT_ADMIN_ROLE, admin);
         emit ConfigUpdated(initial);
     }
@@ -115,7 +130,7 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
     // ------------------------------------------------------------------ orders
 
     /// @inheritdoc IReloadEscrow
-    function open(bytes32 cardRef, uint256 amount, bytes32 orderRef)
+    function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef)
         external
         whenNotPaused
         nonReentrant
@@ -136,6 +151,8 @@ contract ReloadEscrow is IReloadEscrow, AccessControl, Pausable, ReentrancyGuard
 
         uint256 fee = _fee(amount, c.feeBps);
         uint256 cost = _cost(amount, c);
+        // The account's signed maximum: a config change after the quote cannot make this order take more.
+        if (amount + cost + fee > maxTotal) revert TotalAboveMax(amount + cost + fee, maxTotal);
         uint64 deadline = uint64(block.timestamp) + c.timeout;
 
         id = nextId++;

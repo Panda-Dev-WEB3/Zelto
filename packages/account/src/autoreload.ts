@@ -46,7 +46,7 @@ export const autoReloadPolicyAbi = parseAbi([
   'function rules(bytes32 id, address account) view returns ((address escrow, uint48 expiry, uint48 day, bytes32 cardRef, uint128 floor, uint128 target, uint128 maxPerReload, uint128 dailyCap, uint128 spent))',
 ]);
 const escrowOpenAbi = parseAbi([
-  'function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) returns (uint256)',
+  'function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) returns (uint256)',
 ]);
 const erc20ApproveAbi = parseAbi(['function approve(address spender, uint256 amount) returns (bool)']);
 
@@ -74,7 +74,8 @@ export const utcDay = (unixSeconds: number) => BigInt(Math.floor(unixSeconds / 8
 
 /**
  * Calls (to run as one passkey-signed UserOp) that install auto-reload: the permission, access to `execute`, and a
- * USDC allowance for the escrow (safe: the escrow only pulls inside an `open` the account itself makes).
+ * USDC allowance for the escrow (safe: the escrow only pulls inside an `open` the account itself makes, never more
+ * than that open's maxTotal, which the policy bounds by maxPerReload and dailyCap).
  */
 export async function installAutoReloadCalls(
   client: PublicClient<Transport, Chain>,
@@ -171,8 +172,16 @@ export const executeSingle = (target: Address, value: bigint, data: Hex): Hex =>
     args: [pad('0x', { size: 32 }), encodePacked(['address', 'uint256', 'bytes'], [target, value, data])],
   });
 
-export const openCalldata = (cardRef: Hex, amount: bigint, orderRef: Hex): Hex =>
-  encodeFunctionData({ abi: escrowOpenAbi, functionName: 'open', args: [cardRef, amount, orderRef] });
+/**
+ * `ReloadEscrow.open` call data. `maxTotal` is the most the escrow may pull (amount + cost + fee, normally the quoted
+ * total); the policy counts it against maxPerReload and dailyCap.
+ */
+export const openCalldata = (cardRef: Hex, amount: bigint, maxTotal: bigint, orderRef: Hex): Hex =>
+  encodeFunctionData({
+    abi: escrowOpenAbi,
+    functionName: 'open',
+    args: [cardRef, amount, maxTotal, orderRef],
+  });
 
 /**
  * A UserOp for `account` signed by the session key under the auto-reload permission, with arbitrary call data

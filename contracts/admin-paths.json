@@ -1,0 +1,326 @@
+{
+  "$comment": "Admin-path review (backend spec §9, M9a). Every state-changing function of every contract in contracts/src: who can call it, what it can move, why. Checked for completeness by bun run check:admin-paths; behaviour by contracts/test/AdminPaths.t.sol. Changing a contract means updating this file in the same change.",
+  "contracts": {
+    "ReloadEscrow": {
+      "deployment": "reloadEscrow",
+      "functions": {
+        "open(bytes32,uint256,uint256,bytes32)": {
+          "access": "anyone (the account itself)",
+          "moves": "the caller's own USDC into escrow, never more than the maxTotal the caller passes",
+          "reason": "Pulls amount + cost + fee from msg.sender and reverts TotalAboveMax if that is above the caller's own maxTotal (the passkey-signed total for a manual reload; the policy-bounded maxTotal for an auto-reload). Per-reload, per-account and global day caps; stopped by pause."
+        },
+        "fill(uint256,bytes32)": {
+          "access": "FILLER_ROLE",
+          "moves": "an open order to the immutable settlement address (fee to the immutable fee recipient)",
+          "reason": "Only an open order, only before its deadline; the destinations cannot be changed, but the settlement address is the operator's float: whoever holds FILLER_ROLE plus whoever controls the settlement address controls those funds. Immutability does not bound that. A filled order is what the user paid for (the card load); the user's remedy for an unfilled order is refund after the deadline."
+        },
+        "refund(uint256)": {
+          "access": "anyone",
+          "moves": "to the order's account",
+          "reason": "Only an open order after its deadline; pays amount + cost + fee back and returns the day allowance."
+        },
+        "proposeConfig((uint128,uint128,uint128,uint128,uint64,uint16,uint16,uint128))": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing now; it can make FUTURE reloads more expensive (up to cost 10% + $100 flat, fee 10%), after a 48 h delay",
+          "reason": "Queues limits and fees behind a 48 h delay, bounded by MAX_FEE_BPS, MAX_COST_BPS, MAX_COST_FLAT, MIN/MAX_TIMEOUT. Open orders keep their terms. It cannot take more than a user signed: open() reverts above the caller's maxTotal. Manual reloads: the passkey-signed total. Auto-reload: maxTotal <= maxPerReload per reload and the day's sum of maxTotal <= dailyCap, fees included (AdminPaths.t.sol executes the worst config and shows both paths bounded)."
+        },
+        "executeConfig()": {
+          "access": "anyone",
+          "moves": "nothing now; makes a queued config live, so future reloads cost what it says",
+          "reason": "Applies a queued config once its delay has passed. After it, a reload still cannot pull more than the account's signed maxTotal (manual: passkey-signed total; auto-reload: maxPerReload per reload, dailyCap per UTC day, fees included)."
+        },
+        "cancelConfig()": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing",
+          "reason": "Drops a queued config."
+        },
+        "pause()": {
+          "access": "PAUSER_ROLE",
+          "moves": "nothing",
+          "reason": "Stops new orders only; fill and refund keep working."
+        },
+        "unpause()": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing",
+          "reason": "Allows new orders again."
+        },
+        "grantRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management; no role can redirect an open order."
+        },
+        "revokeRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management."
+        },
+        "renounceRole(bytes32,address)": {
+          "access": "the role holder",
+          "moves": "nothing",
+          "reason": "Gives up one's own role."
+        }
+      }
+    },
+    "FeeSplitter": {
+      "deployment": "feeSplitter",
+      "functions": {
+        "distribute()": {
+          "access": "anyone",
+          "moves": "protocol funds only",
+          "reason": "Splits the splitter's USDC 80/10/5/5 to immutable recipients (cashback, treasury, staking, burn router)."
+        }
+      }
+    },
+    "CashbackDistributor": {
+      "deployment": "cashbackDistributor",
+      "functions": {
+        "post(uint256,bytes32,uint256)": {
+          "access": "PUBLISHER_ROLE",
+          "moves": "reserves up to the whole unreserved pool for an epoch the publisher chooses (cashback money, not user wallets)",
+          "reason": "Only from available(): money owed to epochs past their veto window stays reserved and payable. A compromised publisher can assign the whole unreserved pool to itself; only an independent admin's veto inside the 24 h window stops it, and a Vetoed epoch id can be posted again. On testnet the relayer holds both keys, so there is no independent veto: the multisig split is M10. Claims start after the 24 h window."
+        },
+        "veto(uint256)": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing (frees the epoch reservation back to the pool)",
+          "reason": "Cancels a posted epoch only inside its 24 h window, before anyone can claim. An attacker holding both roles can veto a pending epoch and re-post its id with a root paying itself, taking the unreserved pool and that pending epoch's money (AdminPaths.t.sol); epochs past their window are untouched and stay payable."
+        },
+        "claim(uint256,address,uint256,bytes32[])": {
+          "access": "anyone",
+          "moves": "to the leaf's account",
+          "reason": "Pays the Merkle leaf amount to the account in the leaf, once per epoch."
+        },
+        "expire(uint256)": {
+          "access": "anyone",
+          "moves": "nothing (returns unclaimed amounts to the pool)",
+          "reason": "Only 180 days after the epoch became claimable."
+        },
+        "grantRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management."
+        },
+        "revokeRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management."
+        },
+        "renounceRole(bytes32,address)": {
+          "access": "the role holder",
+          "moves": "nothing",
+          "reason": "Gives up one's own role."
+        }
+      }
+    },
+    "NumberRegistry": {
+      "deployment": "numberRegistry",
+      "functions": {
+        "register(uint256)": {
+          "access": "anyone (the account itself)",
+          "moves": "nothing",
+          "reason": "Registers the caller's own Zelto number, once."
+        }
+      }
+    },
+    "ZELTStaking": {
+      "deployment": "zeltStaking",
+      "functions": {
+        "setZelt(address)": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing",
+          "reason": "Once only (ZeltAlreadySet afterwards); cannot be USDC."
+        },
+        "stake(uint256,uint64)": {
+          "access": "anyone (the staker)",
+          "moves": "the caller's own ZELT into staking",
+          "reason": "Adds to and locks the caller's own position."
+        },
+        "withdraw(uint256)": {
+          "access": "anyone (the staker)",
+          "moves": "to the staker (msg.sender) only",
+          "reason": "The caller's own position, after its lock."
+        },
+        "forwardPerkFunds()": {
+          "access": "anyone",
+          "moves": "protocol funds only",
+          "reason": "Sends the contract's USDC perk share to the immutable cashback distributor."
+        },
+        "proposeTiers((uint128,uint128,uint128))": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing",
+          "reason": "Tier thresholds behind a 48 h delay; changes cashback multipliers, not balances."
+        },
+        "executeTiers()": {
+          "access": "anyone",
+          "moves": "nothing",
+          "reason": "Applies queued tiers once the delay has passed."
+        },
+        "cancelTiers()": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing",
+          "reason": "Drops queued tiers."
+        },
+        "grantRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management."
+        },
+        "revokeRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management."
+        },
+        "renounceRole(bytes32,address)": {
+          "access": "the role holder",
+          "moves": "nothing",
+          "reason": "Gives up one's own role."
+        }
+      }
+    },
+    "BurnRouter": {
+      "deployment": "burnRouter",
+      "functions": {
+        "setZelt(address)": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "nothing",
+          "reason": "Once only; cannot be USDC."
+        },
+        "setAdapter(address)": {
+          "access": "DEFAULT_ADMIN_ROLE",
+          "moves": "protocol funds only (the burn share, through buyAndBurn)",
+          "reason": "Once only, before ZELT graduates. The 2% impact floor in buyAndBurn is measured against the adapter's own spotOut, so it gives no protection against a malicious adapter: one set before the real one could take the router's whole burn share (AdminPaths.t.sol shows it); never user funds. Exposure lasts until the real adapter is set at graduation, after which the admin key cannot change it."
+        },
+        "buyAndBurn(uint256,uint256)": {
+          "access": "KEEPER_ROLE",
+          "moves": "protocol funds only",
+          "reason": "Swaps the router's USDC (5% of fees) for ZELT through the adapter and burns it. The 2% impact floor is checked against the adapter's own spotOut, so it only constrains an honest adapter; with a malicious adapter it protects nothing (see setAdapter)."
+        },
+        "grantRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management."
+        },
+        "revokeRole(bytes32,address)": {
+          "access": "the role's admin (DEFAULT_ADMIN_ROLE)",
+          "moves": "nothing",
+          "reason": "Role management."
+        },
+        "renounceRole(bytes32,address)": {
+          "access": "the role holder",
+          "moves": "nothing",
+          "reason": "Gives up one's own role."
+        }
+      }
+    },
+    "AutoReloadPolicy": {
+      "deployment": "autoReloadPolicy",
+      "functions": {
+        "onInstall(bytes)": {
+          "access": "account module (msg.sender is the account)",
+          "moves": "nothing",
+          "reason": "Stores rules under msg.sender only."
+        },
+        "onUninstall(bytes)": {
+          "access": "account module (msg.sender is the account)",
+          "moves": "nothing",
+          "reason": "Deletes msg.sender's own rules only."
+        },
+        "checkUserOpPolicy(bytes32,(address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes))": {
+          "access": "account module (msg.sender is the account)",
+          "moves": "nothing itself; it bounds what an auto-reload may pull from the account",
+          "reason": "Validation hook: allows only one open() to the account's own escrow and card with 0 < amount <= maxTotal <= maxPerReload, and counts maxTotal against dailyCap per UTC day. The escrow reverts above maxTotal, so with a compromised session key and an escrow admin at the cost bounds, the account still loses at most maxPerReload per reload and dailyCap per day (fees included), only into the escrow for its own card, refundable at the deadline unless filled (a compromised FILLER_ROLE can fill before the deadline and send maxTotal - amount to settlement as cost, still bounded by dailyCap per day). Updates msg.sender's own daily spend only."
+        }
+      }
+    },
+    "SessionKeySigner": {
+      "deployment": "sessionKeySigner",
+      "functions": {
+        "onInstall(bytes)": {
+          "access": "account module (msg.sender is the account)",
+          "moves": "nothing",
+          "reason": "Stores a session key under msg.sender only."
+        },
+        "onUninstall(bytes)": {
+          "access": "account module (msg.sender is the account)",
+          "moves": "nothing",
+          "reason": "Deletes msg.sender's own key only."
+        },
+        "checkUserOpSignature(bytes32,(address,uint256,bytes,bytes,bytes32,uint256,bytes32,bytes,bytes),bytes32)": {
+          "access": "account module (msg.sender is the account)",
+          "moves": "nothing",
+          "reason": "Verifies the session key's signature for msg.sender's permission."
+        }
+      }
+    },
+    "UniswapV2Adapter": {
+      "deployment": null,
+      "note": "Mainnet only, deployed when ZELT graduates to its pool; not in the testnet deployment record. AdminPaths.t.sol deploys it against a mock pair and shows it only ever pulls the caller's own USDC.",
+      "functions": {
+        "swap(uint256,uint256,address)": {
+          "access": "anyone",
+          "moves": "the caller's own USDC (ZELT to the given recipient)",
+          "reason": "Pulls usdcIn from the caller, swaps on the immutable pair, sends ZELT out; holds nothing between calls."
+        }
+      }
+    },
+    "MockUSDC": {
+      "deployment": "usdc",
+      "testnetOnly": true,
+      "functions": {
+        "approve(address,uint256)": {
+          "access": "anyone (token holder)",
+          "moves": "nothing (allowance only)",
+          "reason": "ERC-20."
+        },
+        "transfer(address,uint256)": {
+          "access": "anyone (token holder)",
+          "moves": "the caller's own tokens",
+          "reason": "ERC-20."
+        },
+        "transferFrom(address,address,uint256)": {
+          "access": "anyone with an allowance",
+          "moves": "the holder's tokens, within its allowance",
+          "reason": "ERC-20."
+        },
+        "mint(address,uint256)": {
+          "access": "anyone",
+          "moves": "nothing of users' (mints new test tokens)",
+          "reason": "Test token: refuses to deploy on Elysium mainnet; MAX_MINT per call."
+        }
+      }
+    },
+    "MockZELT": {
+      "deployment": "zelt",
+      "testnetOnly": true,
+      "functions": {
+        "approve(address,uint256)": {
+          "access": "anyone (token holder)",
+          "moves": "nothing (allowance only)",
+          "reason": "ERC-20."
+        },
+        "transfer(address,uint256)": {
+          "access": "anyone (token holder)",
+          "moves": "the caller's own tokens",
+          "reason": "ERC-20."
+        },
+        "transferFrom(address,address,uint256)": {
+          "access": "anyone with an allowance",
+          "moves": "the holder's tokens, within its allowance",
+          "reason": "ERC-20."
+        },
+        "mint(address,uint256)": {
+          "access": "anyone",
+          "moves": "nothing of users' (mints new test tokens)",
+          "reason": "Test token: refuses to deploy on Elysium mainnet; MAX_MINT per call."
+        },
+        "burn(uint256)": {
+          "access": "the holder",
+          "moves": "burns the caller's own tokens",
+          "reason": "Burnable like the launchpad token."
+        }
+      }
+    }
+  },
+  "external": {
+    "webAuthnValidator2": "A second copy of ZeroDev's WebAuthn validator 0.0.3 (bun run deploy:validator2): no Zelto admin function; state keyed by the account."
+  }
+}

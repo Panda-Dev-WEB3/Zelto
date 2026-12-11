@@ -16,8 +16,10 @@ interface IReloadEscrow {
     event ReloadFilled(uint256 indexed id, bytes32 providerRefHash);
     event ReloadRefunded(uint256 indexed id);
 
-    /// @notice Pulls amount + cost + fee USDC from msg.sender (cost: supplier charge to settlement; fee: Zelto margin). `cardRef = keccak256(cardId, account, salt)`.
-    function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) external returns (uint256 id);
+    /// @notice Pulls amount + cost + fee USDC from msg.sender (cost: supplier charge to settlement; fee: Zelto margin).
+    /// Reverts with TotalAboveMax if amount + cost + fee at the current config exceeds `maxTotal`, the most the
+    /// account agreed to pay (normally `quote(amount).total`). `cardRef = keccak256(cardId, account, salt)`.
+    function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) external returns (uint256 id);
 
     /// @notice FILLER role only, before the deadline.
     function fill(uint256 id, bytes32 providerRefHash) external;

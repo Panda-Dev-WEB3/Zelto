@@ -1,0 +1,14 @@
+{
+  "name": "@zelto/risk-ops",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@zelto/db": "workspace:*",
+    "@zelto/risk": "workspace:*",
+    "drizzle-orm": "0.45.4",
+    "viem": "2.58.8"
+  }
+}

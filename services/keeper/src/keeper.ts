@@ -1,7 +1,9 @@
 /**
  * Auto-reload keeper (backend spec §4): every 60 s, for each active auto-reload policy, read the card balance and,
  * below the floor, open a reload of min(target - balance, maxPerReload, today's remaining cap) with the account's
- * session key. Only for issued, unfrozen cards, never with an order already open, and every decision is logged.
+ * session key, reduced until its quoted total (cost and fee included) fits maxPerReload and today's remaining cap;
+ * `open` carries that total as its maximum. Only for issued, unfrozen cards, never with an order already open, and
+ * every decision is logged.
  *
  * Session keys are derived, never stored: HKDF(KEEPER_SESSION_SECRET, account, nonce). The on-chain
  * AutoReloadPolicy is the guard: whatever the keeper (or a thief of its secret) signs, the account will only ever
@@ -74,11 +76,19 @@ export type KeeperDeps = {
   contracts: { reloadEscrow: Address; usdc: Address; autoReloadPolicy: Address };
 };
 
+/** Risk controls (M9a): reload holds, the new-account / escrow day cap, the account's last country. */
+export type KeeperRisk = {
+  held(accountId: string): Promise<boolean>;
+  capLeft(account: { id: string; address: string; createdAt: Date }, at: Date): Promise<bigint>;
+  countryBlocked(country: string | null): boolean;
+};
+
 export type KeeperConfig = {
   /** Smallest reload worth opening (the escrow minimum), USDC base units. Default $5. */
   minReload?: bigint;
   now?: () => Date;
   log?: (msg: string) => void;
+  risk?: KeeperRisk;
 };
 
 export type Decision = { account: string; decision: string; amount?: bigint; userOpHash?: Hex };
@@ -87,6 +97,7 @@ export class Keeper {
   private readonly minReload: bigint;
   private readonly now: () => Date;
   private readonly log: (msg: string) => void;
+  private readonly risk?: KeeperRisk;
 
   constructor(
     private readonly deps: KeeperDeps,
@@ -95,6 +106,7 @@ export class Keeper {
     this.minReload = cfg.minReload ?? parseUnits('5', 6);
     this.now = cfg.now ?? (() => new Date());
     this.log = cfg.log ?? (() => {});
+    this.risk = cfg.risk;
   }
 
   async tick(): Promise<Decision[]> {
@@ -115,7 +127,7 @@ export class Keeper {
         continue;
       }
       try {
-        d = await this.evaluate(p, a.address as Address, c);
+        d = await this.evaluate(p, a, c);
       } catch (e) {
         d = { account: a.address, decision: 'error' };
         await this.record(p.accountId, 'error', {
@@ -145,13 +157,19 @@ export class Keeper {
 
   private async evaluate(
     p: typeof autoreloadPolicies.$inferSelect,
-    account: Address,
+    a: typeof accounts.$inferSelect,
     c: typeof cards.$inferSelect,
   ): Promise<Decision> {
+    const account = a.address as Address;
     const skip = async (decision: string, x: Parameters<Keeper['record']>[2] = {}) => {
       await this.record(p.accountId, decision, x);
       return { account, decision };
     };
+    if (this.risk) {
+      if (await this.risk.held(a.id)) return skip('skip: reloads on hold');
+      if (this.risk.countryBlocked(a.lastCountry))
+        return skip('skip: region blocked', { note: a.lastCountry ?? '' });
+    }
     if (c.status !== 'issued') return skip('skip: card not active', { note: c.status });
     const pending = await this.deps.db
       .select({ id: reloadOrders.id })
@@ -174,15 +192,53 @@ export class Keeper {
     const max = parseUnits(p.maxPerReload, 6);
     if (amount > max) amount = max;
     if (amount > remaining) amount = remaining;
+    if (this.risk) {
+      const left = await this.risk.capLeft(a, this.now());
+      if (amount > left) amount = left;
+    }
     amount -= amount % 10_000n; // whole cents
     if (amount < this.minReload) return skip('skip: below minimum reload', { balance, amount });
 
-    const [, , total] = await this.deps.publicClient.readContract({
-      address: this.deps.contracts.reloadEscrow,
-      abi: escrowQuote,
-      functionName: 'quote',
-      args: [amount],
-    });
+    // The policy bounds the total that leaves the account (cost and fee included), per reload and per day; `remaining`
+    // already counts totals. If the total is over, the reload is the largest whole-cent amount whose total fits.
+    const quote = async (x: bigint) =>
+      (
+        await this.deps.publicClient.readContract({
+          address: this.deps.contracts.reloadEscrow,
+          abi: escrowQuote,
+          functionName: 'quote',
+          args: [x],
+        })
+      )[2];
+    let budget = max; // bigints: no Math.min
+    if (remaining < budget) budget = remaining;
+    let total = await quote(amount);
+    if (total > budget) {
+      // The total grows at least 1:1 with the amount (cost and fee never fall as it rises), so cutting the amount by
+      // the excess lands at or just under the best fit (by about the bps share of the excess). If that is under the
+      // minimum, the minimum itself may still fit. Then search whole cents between what fits and what does not.
+      const CENT = 10_000n;
+      let hi = amount; // its total is over the budget
+      let lo = amount - (total - budget);
+      lo -= lo % CENT;
+      const cut = lo;
+      if (lo < this.minReload) lo = this.minReload;
+      let loTotal = await quote(lo);
+      if (loTotal > budget) {
+        if (cut < this.minReload) return skip('skip: below minimum reload', { balance, amount: cut });
+        return skip('skip: total above the caps', { balance, amount: lo }); // only if the 1:1 premise is broken
+      }
+      while (hi - lo > CENT) {
+        const mid = lo + ((hi - lo) / CENT / 2n) * CENT;
+        const t = await quote(mid);
+        if (t <= budget) {
+          lo = mid;
+          loTotal = t;
+        } else hi = mid;
+      }
+      amount = lo;
+      total = loTotal;
+    }
     const funds = await this.deps.publicClient.readContract({
       address: this.deps.contracts.usdc,
       abi: erc20,
@@ -200,7 +256,7 @@ export class Keeper {
       callData: executeSingle(
         this.deps.contracts.reloadEscrow,
         0n,
-        openCalldata(c.cardRef as Hex, amount, orderRef),
+        openCalldata(c.cardRef as Hex, amount, total, orderRef),
       ),
       day,
     });

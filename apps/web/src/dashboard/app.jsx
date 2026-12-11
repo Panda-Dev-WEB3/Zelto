@@ -5,7 +5,7 @@ import {mutate,query,session} from './api';
 import {CONFIG} from './config';
 import {I} from './components';
 import {DialogBody} from './dialog';
-import {amount,csv,fileBlob,money,rowsFor,rulesInput,viewState} from './model';
+import {amount,csv,fileBlob,money,PRICE_CHANGED_COPY,priceChanged,quoteBlocker,requoted,rowsFor,rulesInput,viewState} from './model';
 import {Onboarding} from './onboarding';
 import {keepAlive,signOut as endSession} from './session';
 import {confirmOp} from './sign';
@@ -70,8 +70,8 @@ function Dashboard({onSignedOut}){
  const act=async(kind,arg)=>{
   if(busy)return;setBusy(true);setError('');
   try{
-   if(kind==='quote'){const a=amount(arg);setQuote({...(await query('reload.quote',{amount:a})),usd:a});}
-   else if(kind==='reload'){const b=await mutate('reload.build',{amount:arg.usd});await confirmOp(b,ctx());setModal(null);setNotice('Reload submitted. Your card is usually credited within a few minutes.'+withClaims(b));}
+   if(kind==='quote'){const a=amount(arg);const q={...(await query('reload.quote',{amount:a})),usd:a};const why=quoteBlocker(q);if(why)throw new Error(why);setQuote(q);}
+   else if(kind==='reload'){const b=await mutate('reload.build',{amount:arg.usd});if(priceChanged(arg,b.summary)){setQuote(requoted(arg,b.summary));throw new Error(PRICE_CHANGED_COPY);}await confirmOp(b,ctx());setModal(null);setNotice('Reload submitted. Your card is usually credited within a few minutes.'+withClaims(b));}
    else if(kind==='claim'){const b=await mutate('ops.claimBuild');await confirmOp(b,ctx());setModal(null);setNotice('Cashback added to your account balance.');}
    else if(kind==='faucet'){const b=await mutate('ops.faucetBuild');await confirmOp(b,ctx());setModal(null);setNotice('100 test USDC added to your account.'+withClaims(b));}
    else if(kind==='freeze'){const r=await mutate('card.freeze');if(r.op)await confirmOp(r.op,ctx());setModal(null);setNotice('Reloads frozen. Auto-reload is off.');}
@@ -106,7 +106,7 @@ function Dashboard({onSignedOut}){
   <div className="w2__lead"><div className="welcome"><span className="eyebrow">YOUR MONEY, IN MOTION</span><h1>{tab==='Dashboard'?'A little more in control.':tab==='Controls'?'Your account. Your rules.':tab+'. Made simple.'}</h1><form className="w2__search" onSubmit={e=>{e.preventDefault();changeTab('Activity');}}><input aria-label="Search account activity" placeholder="Find an activity…" value={query_} onChange={e=>setQuery(e.target.value)}/><button aria-label="Search activity">{I.arrow}</button></form></div><Kpis s={s}/></div>
   {loadError&&<p className="form-error" role="alert">{loadError}</p>}
   <Views {...{s,tab,open,changeTab,download,copy,secrets,toggleReveal,revealing,issueCard,issuing,refund,query:query_,setQuery,type,setType,month,setMonth,selectedBar,setSelectedBar,statement,busy}}/>
-  <footer className="dashboard-footer"><span>Zelto Neobank · Your USDC. Your rules.</span><nav aria-label="Website"><a href="/">Home</a><a href="/account">Your Account</a><a href="/technology">Technology</a></nav></footer>
+  <footer className="dashboard-footer"><span>Zelto Neobank · Your USDC. Your rules.</span><nav aria-label="Website"><a href="/">Home</a><a href="/account">Your Account</a><a href="/technology">Technology</a></nav><a href="https://db-ip.com" rel="noopener">IP geolocation by DB-IP</a></footer>
  </div><div className="toast" role="status" aria-live="polite" data-show={!!notice}>{notice}</div>
  <dialog className="account-dialog" ref={dialog} onCancel={()=>setModal(null)} onClick={e=>{if(e.target===dialog.current){const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)setModal(null);}}} aria-labelledby="dialog-heading"><button className="dialog-close w2__ico" aria-label="Close dialog" onClick={()=>setModal(null)}>{I.close}</button>{modal&&<DialogBody {...{modal,s,quote,setQuote,busy,error,act,copy,signOut,notices}}/>}</dialog></main>;
 }

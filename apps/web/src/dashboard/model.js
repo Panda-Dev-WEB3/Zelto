@@ -14,6 +14,32 @@ export function amount(value) {
 
 /** USDC base units (6 decimals, string or bigint) -> whole cents, rounded down (never shows more than there is). */
 export const unitsToCents = units => Number(BigInt(units) / 10000n);
+
+/** M9a copy (spec, verbatim). */
+export const PAUSED_COPY = 'Reloads are paused on this account. Contact Zelto support.';
+export const REGION_COPY = "Card ordering and reloads aren't available in your region.";
+export const capLine = cents => `You can reload $${money(cents)} more today`;
+/** Why reloads are unavailable right now (null: available). */
+export const reloadBlocker = s => (s.held ? PAUSED_COPY : s.regionBlocked ? REGION_COPY : null);
+/** A quote the account may not go ahead with: hold, region, over today's cap. */
+export const quoteBlocker = q => (q.held ? PAUSED_COPY : q.blocked ? REGION_COPY : BigInt(q.amount) > BigInt(q.capLeft) ? `${capLine(unitsToCents(q.capLeft))}.` : null);
+
+/**
+ * Task 12b: a reload op is signed only for the amount and total the quote showed. The op itself is checked against
+ * the op's own summary (opcheck), so this binds that summary to what the person reviewed. Base-unit strings compared
+ * as bigints; anything missing counts as changed.
+ */
+export const PRICE_CHANGED_COPY = 'The price changed. Review the new total.';
+export const priceChanged = (shown, summary) => {
+  try {
+    return BigInt(shown.amount) !== BigInt(summary.amount) || BigInt(shown.total) !== BigInt(summary.total);
+  } catch {
+    return true;
+  }
+};
+/** The quote to show after a price change: the new amount, cost, fee and total, the rest as before. */
+export const requoted = (shown, summary) => ({...shown, amount: summary.amount, cost: summary.cost, fee: summary.fee, total: summary.total});
+
 /** "12.340000" (USDC decimal string) -> cents, rounded down. */
 export const decimalToCents = d => {
   const neg = String(d).startsWith('-');
@@ -66,6 +92,9 @@ export function viewState({account, balance, card, history, epochs, autoreload =
     number: account.number,
     tier: account.tier,
     frozen: balance.frozen,
+    held: !!balance.held,
+    regionBlocked: !!balance.regionBlocked,
+    capLeft: balance.capLeft === null || balance.capLeft === undefined ? null : unitsToCents(balance.capLeft),
     balance: unitsToCents(balance.usdc),
     card: balance.cardCents === null ? null : Number(balance.cardCents),
     pendingReloads: unitsToCents(balance.pendingReloads),
@@ -84,6 +113,16 @@ export function viewState({account, balance, card, history, epochs, autoreload =
 const cents = v => Math.round(Number(v) * 100);
 
 /**
+ * Smallest "most per reload", in cents: the total of a minimum reload (autoreload.get's minPerReload, already rounded
+ * up to the cent). The policy counts what leaves the account, costs and fees included, against the caps.
+ */
+const leastPerReload = limits => cents(limits.minPerReload ?? limits.minReload);
+
+/** The auto-reload form's limits line. */
+export const PER_RELOAD_COPY = limits =>
+  `Up to $${money(cents(limits.perReload))} per reload and $${money(cents(limits.perAccountDay))} a day, fees included. Each reload needs at least $${money(leastPerReload(limits))} with fees.`;
+
+/**
  * Auto-reload form -> rules for autoreload.build, checked against the limits autoreload.get returned (the API and
  * the contract check them again). Throws a user-facing message.
  */
@@ -93,7 +132,7 @@ export function rulesInput(v, limits) {
   if (!Number.isInteger(days) || days < 1 || days > limits.maxDays) throw Error(`Choose between 1 and ${limits.maxDays} days.`);
   if (cents(target) <= cents(floor)) throw Error('The target must be above the floor.');
   if (cents(target) > cents(limits.maxTarget)) throw Error(`The target can be at most $${money(cents(limits.maxTarget))}.`);
-  if (cents(maxPerReload) < cents(limits.minReload)) throw Error(`Each reload must allow at least $${money(cents(limits.minReload))}.`);
+  if (cents(maxPerReload) < leastPerReload(limits)) throw Error(`Each reload must allow at least $${money(leastPerReload(limits))}, fees included.`);
   if (cents(maxPerReload) > cents(limits.perReload)) throw Error(`Each reload can be at most $${money(cents(limits.perReload))}.`);
   if (cents(dailyCap) < cents(maxPerReload)) throw Error('The daily cap must be at least the amount per reload.');
   if (cents(dailyCap) > cents(limits.perAccountDay)) throw Error(`The daily cap can be at most $${money(cents(limits.perAccountDay))}.`);

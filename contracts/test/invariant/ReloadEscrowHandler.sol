@@ -74,8 +74,9 @@ contract ReloadEscrowHandler is Test {
             days_.push(day);
         }
 
+        (,, uint256 total) = escrow.quote(amount);
         vm.prank(actor);
-        escrow.open(keccak256(abi.encode("card", actor)), amount, ref);
+        escrow.open(keccak256(abi.encode("card", actor)), amount, total, ref);
         calls["open"]++;
     }
 

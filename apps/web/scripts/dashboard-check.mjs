@@ -1,7 +1,7 @@
 // Checks for the dashboard's view model (src/dashboard/model.js): money precision, API data -> view state,
 // cashback claimability, filtering and CSV. Run by `bun run check` after the build.
 import assert from 'node:assert/strict';
-import {activityFrom,amount,claimable,csv,decimalToCents,ordersFrom,rowsFor,rulesInput,unitsToCents,viewState,zeltoNumber} from '../src/dashboard/model.js';
+import {activityFrom,amount,capLine,claimable,csv,decimalToCents,ordersFrom,PAUSED_COPY,PER_RELOAD_COPY,PRICE_CHANGED_COPY,priceChanged,quoteBlocker,requoted,REGION_COPY,reloadBlocker,rowsFor,rulesInput,unitsToCents,viewState,zeltoNumber} from '../src/dashboard/model.js';
 
 // amounts typed by the user
 assert.equal(amount('12.5'),'12.50');assert.equal(amount(' 0.01 '),'0.01');assert.equal(amount('100'),'100.00');
@@ -52,12 +52,49 @@ const pays=activityFrom([
 assert.deepEqual(pays.map(a=>[a.type,a.label,a.amount]),[['Payment','Paid 1234 5674',-500],['Payment','Received from a Zelto account',250]]);
 assert.equal(rowsFor(pays,'','Payment').length,2);
 assert.equal(zeltoNumber('12345674'),'1234 5674');assert.equal(zeltoNumber(12345674),'1234 5674');assert.equal(zeltoNumber(null),'');
-const limits={minReload:'5',perReload:'500',perAccountDay:'1000',maxTarget:'10000',maxDays:90};
+const limits={minReload:'5',minPerReload:'7.00',perReload:'500',perAccountDay:'1000',maxTarget:'10000',maxDays:90};
 const rules={floor:'50',target:'150',maxPerReload:'150',dailyCap:'300',days:'90'};
 assert.deepEqual(rulesInput(rules,limits),{floor:'50.00',target:'150.00',maxPerReload:'150.00',dailyCap:'300.00',days:90});
-for(const bad of [{target:'50'},{target:'10000.01'},{maxPerReload:'4.99'},{maxPerReload:'500.01',dailyCap:'900'},{dailyCap:'100'},{dailyCap:'1000.01'},{days:'0'},{days:'91'},{days:'1.5'},{floor:'-1'}])
+for(const bad of [{target:'50'},{target:'10000.01'},{maxPerReload:'4.99'},{maxPerReload:'6.99'},{maxPerReload:'500.01',dailyCap:'900'},{dailyCap:'100'},{dailyCap:'1000.01'},{days:'0'},{days:'91'},{days:'1.5'},{floor:'-1'}])
  assert.throws(()=>rulesInput({...rules,...bad},limits),undefined,JSON.stringify(bad));
+// the caps include costs and fees: the smallest maximum is the total of a minimum reload
+assert.throws(()=>rulesInput({...rules,maxPerReload:'6.99'},limits),{message:'Each reload must allow at least $7.00, fees included.'});
+assert.equal(rulesInput({...rules,maxPerReload:'7'},limits).maxPerReload,'7.00');
+assert.equal(PER_RELOAD_COPY(limits),'Up to $500.00 per reload and $1,000.00 a day, fees included. Each reload needs at least $7.00 with fees.');
 const bare=viewState({account:{},balance:{usdc:'0',cardCents:null,pendingReloads:'0',frozen:false},card:null,history:[],epochs:[]},now);
 assert.equal(bare.autoreload,null);assert.deepEqual(bare.passkeys,{passkeys:[],canAdd:false,available:false});assert.deepEqual(bare.months,[]);
 
-console.log('Dashboard checks passed: amount input, unit rounding, API history -> activity and orders, cashback claimability, view state, filtering, CSV, payments, Zelto numbers, auto-reload limits.');
+// M9a: reload hold, region, today's cap (copy is fixed by the spec)
+assert.equal(PAUSED_COPY,'Reloads are paused on this account. Contact Zelto support.');
+assert.equal(REGION_COPY,"Card ordering and reloads aren't available in your region.");
+assert.equal(reloadBlocker({held:true,regionBlocked:true}),PAUSED_COPY);
+assert.equal(reloadBlocker({held:false,regionBlocked:true}),REGION_COPY);
+assert.equal(reloadBlocker({held:false,regionBlocked:false}),null);
+assert.equal(capLine(25000),'You can reload $250.00 more today');
+const q={amount:'300000000',capLeft:'250000000',held:false,blocked:false};
+assert.equal(quoteBlocker(q),'You can reload $250.00 more today.');
+assert.equal(quoteBlocker({...q,amount:'250000000'}),null);
+assert.equal(quoteBlocker({...q,held:true,capLeft:'0'}),PAUSED_COPY);
+assert.equal(quoteBlocker({...q,amount:'5000000',blocked:true}),REGION_COPY);
+const heldView=viewState({account:{},balance:{usdc:'0',cardCents:null,pendingReloads:'0',frozen:false,held:true,regionBlocked:false,capLeft:'0'},card:null,history:[],epochs:[]},now);
+assert.equal(heldView.held,true);assert.equal(heldView.regionBlocked,false);assert.equal(heldView.capLeft,0);
+const capNull=viewState({account:{},balance:{usdc:'0',cardCents:null,pendingReloads:'0',frozen:false,capLeft:null},card:null,history:[],epochs:[]},now);
+assert.equal(capNull.capLeft,null);
+const capSome=viewState({account:{},balance:{usdc:'0',cardCents:null,pendingReloads:'0',frozen:false,capLeft:'123450000'},card:null,history:[],epochs:[]},now);
+assert.equal(capSome.capLeft,12345);
+assert.equal(capLine(capSome.capLeft),'You can reload $123.45 more today');
+assert.equal(bare.held,false);assert.equal(bare.regionBlocked,false);assert.equal(bare.capLeft,null);
+
+// Task 12b: the reload op is signed only for the amount and total the quote showed
+assert.equal(PRICE_CHANGED_COPY,'The price changed. Review the new total.');
+const shown={amount:'100000000',cost:'4870000',fee:'1500000',total:'106370000',usd:'100.00',capLeft:'1000000000'};
+assert.equal(priceChanged(shown,{amount:'100000000',cost:'4870000',fee:'1500000',total:'106370000'}),false);
+assert.equal(priceChanged(shown,{amount:'100000000',cost:'4870000',fee:'1500000',total:'106370001'}),true); // total moved
+assert.equal(priceChanged(shown,{amount:'100000001',cost:'4870000',fee:'1500000',total:'106370000'}),true); // amount moved
+assert.equal(priceChanged(shown,{amount:'0100000000',cost:'4870000',fee:'1500000',total:'106370000'}),false); // same value
+assert.equal(priceChanged(shown,{amount:'100000000'}),true); // no total: refuse
+assert.equal(priceChanged({},{amount:'100000000',total:'106370000'}),true); // nothing was shown: refuse
+// after a change the dialog shows the new price (and keeps the rest of the quote)
+assert.deepEqual(requoted(shown,{amount:'100000000',cost:'5000000',fee:'1500000',total:'106500000',claims:[]}),{...shown,cost:'5000000',total:'106500000'});
+
+console.log('Dashboard checks passed: amount input, unit rounding, API history -> activity and orders, cashback claimability, view state, filtering, CSV, payments, Zelto numbers, auto-reload limits, reload hold, region, today\'s cap, price binding.');

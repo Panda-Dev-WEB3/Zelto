@@ -5,7 +5,7 @@
  * CDP virtual authenticators (internal, resident, user-verifying passkeys).
  */
 import { join } from 'node:path';
-import { createApp } from '@zelto/api';
+import { createApp, type RiskServices } from '@zelto/api';
 import { IzipayClient } from '@zelto/cards';
 import { deploymentFor, deployValidatorCopy, type ZeltoDeployment } from '@zelto/chain';
 import { testDb } from '@zelto/db/testing';
@@ -32,7 +32,10 @@ export const rpcCall = (url: string, method: string, params: unknown[] = []) =>
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
   }).then((r) => r.json());
 
-export async function startWebStack(name: string, opts: { keeperSecret: Uint8Array; manual?: boolean }) {
+export async function startWebStack(
+  name: string,
+  opts: { keeperSecret: Uint8Array; manual?: boolean; trustProxy?: boolean; risk?: RiskServices },
+) {
   const env = await setupE2e(name, [
     'ENTRYPOINT_V07',
     'KERNEL_V3_3_IMPL',
@@ -124,6 +127,7 @@ export async function startWebStack(name: string, opts: { keeperSecret: Uint8Arr
       },
       {
         izipayWebhookSecret: HOOK,
+        trustProxy: opts.trustProxy,
         services: {
           publicClient,
           bundler: env.bundler,
@@ -135,6 +139,7 @@ export async function startWebStack(name: string, opts: { keeperSecret: Uint8Arr
           cardEmailDomain: 'cards.zelto.test',
           testnet: true,
           keeperSecret: opts.keeperSecret,
+          risk: opts.risk,
         },
       },
     );
@@ -177,9 +182,19 @@ export async function startWebStack(name: string, opts: { keeperSecret: Uint8Arr
 
 export type WebStack = Awaited<ReturnType<typeof startWebStack>>;
 
-/** A browser user: its own context (session storage) and virtual authenticators. */
-export async function browserUser(browser: Browser, origin: string, label: string, local: boolean) {
-  const context = await browser.newContext({ acceptDownloads: true, baseURL: origin });
+/** A browser user: its own context (session storage) and virtual authenticators; `headers` go on every request. */
+export async function browserUser(
+  browser: Browser,
+  origin: string,
+  label: string,
+  local: boolean,
+  headers?: Record<string, string>,
+) {
+  const context = await browser.newContext({
+    acceptDownloads: true,
+    baseURL: origin,
+    extraHTTPHeaders: headers,
+  });
   const page = await context.newPage();
   page.on('console', (m) => m.type() === 'error' && console.error(`[${label}] console`, m.text()));
   page.on('pageerror', (e) => console.error(`[${label}] page error`, e.message));

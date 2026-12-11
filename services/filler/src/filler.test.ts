@@ -1,8 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { centsToDecimal, decimalToCents, IzipayClient, invoiceCentsFor } from '@zelto/cards';
-import { accounts, cards, cardTopups, providerEvents, reloadOrders } from '@zelto/db';
+import { accounts, cards, cardTopups, providerEvents, reloadOrders, riskHolds, screenList } from '@zelto/db';
 import { testDb } from '@zelto/db/testing';
 import { createMock } from '@zelto/izipay-mock';
+import { listScreener, logEvent, setHold } from '@zelto/risk';
+import { fillerRiskCheck } from '@zelto/risk-ops';
 import { eq } from 'drizzle-orm';
 import { type Address, getAddress, type Hex, keccak256, toHex } from 'viem';
 import { Filler, type FillerConfig } from './filler';
@@ -297,4 +299,71 @@ describe('webhook ingestion', () => {
         .join(' '),
     ).not.toContain('123456'); // no OTP stored
   });
+});
+
+describe('risk hook (M9a)', () => {
+  const risky = () => filler({ risk: fillerRiskCheck({ db: db.db, screener: listScreener(db.db) }) });
+
+  test('a held account is skipped before any supplier call and refunds at the deadline', async () => {
+    const card = await issuedCard(ALICE);
+    const id = await openOrder(card.cardRef, ALICE, 50);
+    const [acct] = await db.db.select().from(accounts).where(eq(accounts.address, ALICE));
+    const accountId = acct?.id as string;
+    await setHold(db.db, {
+      accountId,
+      reason: 'test',
+      eventId: await logEvent(db.db, {
+        accountId,
+        kind: 'hold_set',
+        action: 'hold',
+        detail: { note: 'test' },
+      }),
+    });
+    const f = risky();
+    await f.tick();
+    expect(await topup(id)).toMatchObject({ status: 'skipped', note: 'risk: account on hold' });
+    expect(topupPosts()).toBe(0);
+    clock = new Date(clock.getTime() + 16 * 60_000);
+    await f.tick();
+    expect(escrow.refunds).toEqual([id]);
+  });
+
+  test('an order whose account address is listed is skipped and the account is held', async () => {
+    const card = await issuedCard(BOB);
+    await db.db
+      .insert(screenList)
+      .values({ address: BOB.toLowerCase(), source: 'ofac', label: 'test listing' });
+    const id = await openOrder(card.cardRef, BOB, 50);
+    await risky().tick();
+    expect(await topup(id)).toMatchObject({ status: 'skipped', note: 'risk: account address listed' });
+    expect(await db.db.select().from(riskHolds)).toHaveLength(1);
+    expect(topupPosts()).toBe(0);
+  });
+
+  test('over the new-account cap is skipped (escrow backstop); within it the reload is filled', async () => {
+    const a = await issuedCard(ALICE);
+    const over = await openOrder(a.cardRef, ALICE, 300);
+    const f = risky();
+    await f.tick();
+    expect(await topup(over)).toMatchObject({
+      status: 'skipped',
+      note: 'risk: over the new-account daily cap',
+    });
+    const b = await issuedCard(BOB);
+    const ok = await openOrder(b.cardRef, BOB, 200);
+    await until(async () => (await topup(ok))?.status === 'filled', f);
+  });
+});
+
+test('a fill that landed before a crash is recorded, not sent again', async () => {
+  const card = await issuedCard(ALICE);
+  const id = await openOrder(card.cardRef, ALICE, 50);
+  // the previous filler sent fill() and died before recording it; the indexer has since seen ReloadFilled
+  await db.db
+    .insert(cardTopups)
+    .values({ orderId: id, status: 'completed', cardId: card.cardId, providerTxId: 'tx_landed' });
+  await db.db.update(reloadOrders).set({ status: 'filled' }).where(eq(reloadOrders.id, id));
+  await filler().tick();
+  expect(await topup(id)).toMatchObject({ status: 'filled', note: 'fill seen on chain' });
+  expect(escrow.fills).toEqual([]);
 });

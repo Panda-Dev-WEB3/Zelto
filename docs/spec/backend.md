@@ -74,7 +74,7 @@ interface IReloadEscrow {
   event ReloadOpened(uint256 indexed id, address indexed account, bytes32 indexed cardRef, uint256 amount, uint256 fee, uint64 deadline);
   event ReloadFilled(uint256 indexed id, bytes32 providerRefHash);
   event ReloadRefunded(uint256 indexed id);
-  function open(bytes32 cardRef, uint256 amount, bytes32 orderRef) external returns (uint256 id); // pulls amount+fee USDC from msg.sender
+  function open(bytes32 cardRef, uint256 amount, uint256 maxTotal, bytes32 orderRef) external returns (uint256 id); // pulls amount+cost+fee USDC from msg.sender; reverts TotalAboveMax if that exceeds maxTotal (the quoted total the account signed)
   function fill(uint256 id, bytes32 providerRefHash) external;  // FILLER role only, before deadline
   function refund(uint256 id) external;                          // anyone, after deadline, if not filled
   function caps() external view returns (uint256 perReload, uint256 perAccountDay, uint256 globalDay, uint64 timeout);
@@ -91,7 +91,7 @@ A Kernel permission (ERC-7579 policy) installed on the user's account:
 - The session key may call only `ReloadEscrow.open`, with `cardRef` equal to the user's registered card.
 - Stored per account: `floor`, `target`, `dailyCap`, `maxPerReload`, and an expiry of at most 90 days (renewable).
 - The keeper holds the session key. Even fully compromised, it can only move the user's USDC into their own card's reload escrow, within the caps.
-- Built as `AutoReloadPolicy` + `SessionKeySigner` (one Kernel permission). The policy accepts only one plain call (no value, batch or delegatecall) to `open` on the registered escrow with the registered `cardRef`, `amount <= maxPerReload`, and the day's total within `dailyCap`. The keeper declares the UTC day in the policy's signature slot, and the policy returns a validity window of exactly that day (capped at expiry), so validation reads no clock and only account-keyed storage (ERC-7562: works with public bundlers). The permission cannot produce ERC-1271 signatures. Session keys are derived, not stored: HKDF(keeper secret, account, nonce). Turning on (install + `execute` access + escrow allowance) and revoking are one passkey-signed UserOp each.
+- Built as `AutoReloadPolicy` + `SessionKeySigner` (one Kernel permission). The policy accepts only one plain call (no value, batch or delegatecall) to `open` on the registered escrow with the registered `cardRef`, `0 < amount <= maxTotal <= maxPerReload`, and the day's sum of `maxTotal` within `dailyCap`. Because the escrow never pulls more than `maxTotal`, the caps bound what leaves the account, costs and fees included, even if the escrow admin raises costs and fees. The keeper declares the UTC day in the policy's signature slot, and the policy returns a validity window of exactly that day (capped at expiry), so validation reads no clock and only account-keyed storage (ERC-7562: works with public bundlers). The permission cannot produce ERC-1271 signatures. Session keys are derived, not stored: HKDF(keeper secret, account, nonce). Turning on (install + `execute` access + escrow allowance) and revoking are one passkey-signed UserOp each.
 
 ### 3.4 `FeeSplitter`
 Takes USDC fees and splits them by fixed basis points: 8000 to `CashbackDistributor`, 1000 to treasury multisig, 500 to `ZELTStaking` (funds tier perks such as fee rebates; never paid out pro rata as revenue), 500 to a burn router (buys $ZELT on its graduated DEX pool through a once-set swap adapter, capped at 2% price impact, and burns it; it never buys on the launchpad bonding curve, and holds the USDC until the pool exists). The split is immutable.
@@ -174,6 +174,10 @@ As built in M7 (`services/cashback`): eligible spend = settled USD purchases min
 - No card balance above the supplier's single-card limit. Default auto-reload target $150, user-raisable within caps.
 - Program redundancy: the adapter supports two providers. A BIN shutdown switches new cards to provider B with the same reload button and is posted on the status page.
 
+As built in M9a: free lists only (OFAC SDN.XML daily, `services/risk/lists/exploits.json` with public sources) behind a `Screener` interface. A listed source of USDC received (indexed USDC `Transfer`, including Zelto-to-Zelto payments) or a listed order account puts a reload hold on the account; holds are cleared by an operator (`bun run risk -- clear`). Caps: $250 per UTC day for the first 7 days, always under the escrow's per-account day cap (`capLeft`). Region: DB-IP Country Lite by the request's `X-Real-IP`; blocked `CU IR KP SY RU BY` until izipay's list arrives; an IP the database cannot place is allowed. Every decision is a `risk_events` row.
+
+The reload amount is bounded on chain as well (M9a, Task 12b). `ReloadEscrow.open` takes a `maxTotal` and reverts `TotalAboveMax` if `amount + cost + fee` exceeds it. A manual reload is therefore capped by the total the passkey signed, even if the escrow admin raises costs or fees after the quote. An auto-reload is capped by the `maxTotal` the keeper passes, which `AutoReloadPolicy` bounds by `maxPerReload` and the day's sum by `dailyCap`; both limits count the fees. The escrow takes a `firstId` at construction, so a replacement escrow continues the old order ids (the order id is the `reload_orders` primary key). The admin-path review (every state-changing contract function: access, what it moves, why) is recorded in `contracts/admin-paths.json`; `bun run check:admin-paths` fails when a function is missing or stale.
+
 ## 9. Testing and launch gates
 
 - Foundry unit, fuzz and invariant tests for every contract. Fork tests against the Robinhood Chain testnet (46630).
@@ -197,7 +201,8 @@ As built in M7 (`services/cashback`): eligible spend = settled USD purchases min
 | M8a | Web app wired to the API: passkey onboarding and sign-in, balance and activity, card issue/details/freeze (Zelto-side: reloads and auto-reload stop; the card balance stays spendable), reload + refund, cashback claim | `bun run test:local:m8a` in CI (Chromium + virtual passkey, tampered op refused before signing), real passkey in desktop Chrome, `bun run m8a:testnet` |
 | M8b | Auto-reload rules UI, pay a Zelto number, monthly statements (CSV, PDF), a second passkey | `bun run test:local:m8b` in CI (two Chromium users, tampered payee and lying lookup refused before signing, keeper reload, second passkey signs in and signs, statements), `bun run m8b:testnet` |
 | M8c | HTTPS hosting with the API on the same origin: https://zelto-bank.com (VPS, Docker Compose, host nginx + Let's Encrypt), testnet banner, labelled test cards, faucet once a day, relayer gas floor, rate limits, per-page CSP | `bun run smoke:live` (create, faucet, test card, pay by number on the live origin); Lighthouse reports in `docs/lighthouse/`; passkey matrix in `docs/passkey-matrix.md` |
-| M9 | Risk service, geofence, status page, provider B stub | Chaos and admin-path tests pass |
+| M9a | Risk controls (screening, holds, new-account cap, geofence), filler chaos test, admin-path scan + attacker test; reload total bound (`maxTotal`) | Chaos test (100 seeded runs) and both admin-path checks in CI; `bun run test:local:m9a` in CI; deployed, `bun run smoke:live` passes |
+| M9b | Status page, provider B stub | Status page live; provider B switch tested |
 | M10 | Mainnet deploy (fresh deployer, fresh multisig), closed beta | 100 accounts, every fill reviewed for 7 days |
 
 ## 11. Honest limits

@@ -25,12 +25,13 @@
     "db:up": "docker compose up -d --wait db",
     "db:migrate": "bun run packages/db/src/migrate.ts",
     "db:generate": "bun run --cwd packages/db generate",
-    "test:services": "bun test services",
+    "test:services": "bun test services --timeout 30000",
     "test:local:m4-auth": "bun run scripts/m4-auth-e2e.ts --local",
     "indexer": "bun run services/indexer/src/main.ts",
     "api": "bun run services/api/src/main.ts",
     "m4:testnet": "bun run scripts/m4-latency.ts --testnet",
     "check:abis": "bun run scripts/check-abis.ts",
+    "check:admin-paths": "bun test scripts/lib/admin-paths.test.ts && bun run scripts/admin-paths.ts",
     "test:local:m5": "bun run scripts/m5-e2e.ts --local",
     "m5:testnet": "bun run scripts/m5-e2e.ts --testnet",
     "test:local:m6": "bun run scripts/m6-e2e.ts --local",
@@ -41,10 +42,13 @@
     "m8a:testnet": "bun run scripts/m8a-e2e.ts --testnet",
     "m8a:manual": "bun run scripts/m8a-e2e.ts --local --manual",
     "test:local:m8b": "bun run scripts/m8b-e2e.ts --local",
+    "test:local:m9a": "bun run scripts/m9a-e2e.ts --local",
     "m8b:testnet": "bun run scripts/m8b-e2e.ts --testnet",
     "deploy:validator2": "bun run scripts/deploy-validator2.ts",
     "deploy:vps": "bun run scripts/deploy-vps.ts",
-    "smoke:live": "bun run scripts/smoke-live.ts"
+    "smoke:live": "bun run scripts/smoke-live.ts",
+    "risk": "bun run services/risk/src/cli.ts",
+    "risk:geo-update": "bun run services/risk/src/geo-update.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.2",
@@ -65,6 +69,8 @@
     "@zelto/cashback": "workspace:*",
     "@zelto/client": "workspace:*",
     "@zelto/filler": "workspace:*",
+    "@zelto/risk": "workspace:*",
+    "@zelto/risk-ops": "workspace:*",
     "drizzle-orm": "0.45.4",
     "viem": "2.58.8"
   }

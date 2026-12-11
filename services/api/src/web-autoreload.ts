@@ -14,6 +14,7 @@ import { deriveSessionKey, permissionIdFor } from '@zelto/keeper';
 import { desc, eq } from 'drizzle-orm';
 import { type Address, formatUnits, type Hex, parseAbi, parseUnits, zeroAddress } from 'viem';
 import { z } from 'zod';
+import { assertAllowed } from './risk';
 import { type ApiServices, authedSvc, t } from './trpc';
 import { accountOf, bad, buildOp, cardOf, chainTime, usd } from './webapp';
 
@@ -32,15 +33,31 @@ export const DEFAULT_RULES = {
 const escrowConfigAbi = parseAbi([
   'struct Config { uint128 minReload; uint128 perReload; uint128 perAccountDay; uint128 globalDay; uint64 timeout; uint16 feeBps; uint16 costBps; uint128 costFlat; }',
   'function config() view returns (Config)',
+  'function quote(uint256 amount) view returns (uint256 cost, uint256 fee, uint256 total)',
 ]);
 
+/**
+ * The escrow limits the rules must respect. The policy counts what leaves the account (amount + cost + fee) against
+ * maxPerReload and dailyCap, so the smallest useful maxPerReload is the total of a minimum reload: `minPerReload`.
+ */
 async function limits(svc: ApiServices) {
   const cfg = await svc.publicClient.readContract({
     address: svc.deployment.reloadEscrow,
     abi: escrowConfigAbi,
     functionName: 'config',
   });
-  return { minReload: cfg.minReload, perReload: cfg.perReload, perAccountDay: cfg.perAccountDay };
+  const [, , minPerReload] = await svc.publicClient.readContract({
+    address: svc.deployment.reloadEscrow,
+    abi: escrowConfigAbi,
+    functionName: 'quote',
+    args: [cfg.minReload],
+  });
+  return {
+    minReload: cfg.minReload,
+    minPerReload,
+    perReload: cfg.perReload,
+    perAccountDay: cfg.perAccountDay,
+  };
 }
 
 /** True if the permission is installed on the account (Kernel stores a non-zero hook for installed validations). */
@@ -57,6 +74,11 @@ async function installed(svc: ApiServices, account: Address, permissionId: Hex):
 }
 
 const usdStr = (v: bigint) => formatUnits(v, 6);
+/** USDC base units -> "7.00", rounded up to the next cent (a minimum shown to the user must be enough). */
+const usdCentsUp = (v: bigint) => {
+  const cents = (v + 9_999n) / 10_000n;
+  return `${cents / 100n}.${(cents % 100n).toString().padStart(2, '0')}`;
+};
 
 export const autoreloadRouter = t.router({
   /** Current rules (if any), the last keeper decisions, and the limits the form must respect. */
@@ -94,6 +116,7 @@ export const autoreloadRouter = t.router({
       defaults: DEFAULT_RULES,
       limits: {
         minReload: usdStr(l.minReload),
+        minPerReload: usdCentsUp(l.minPerReload),
         perReload: usdStr(l.perReload),
         perAccountDay: usdStr(l.perAccountDay),
         maxTarget: usdStr(MAX_TARGET),
@@ -125,6 +148,7 @@ export const autoreloadRouter = t.router({
           code: 'FORBIDDEN',
           message: 'the card is frozen: unfreeze it to turn on auto-reload',
         });
+      await assertAllowed(ctx, acct, 'autoreload.build');
       const card = await cardOf(db, acct.id);
       if (card?.status !== 'issued') bad('the card is not issued yet');
 
@@ -136,7 +160,8 @@ export const autoreloadRouter = t.router({
       if (floor <= 0n) bad('the floor must be above $0');
       if (target <= floor) bad('the target must be above the floor');
       if (target > MAX_TARGET) bad(`the target can be at most $${usdStr(MAX_TARGET)}`);
-      if (maxPerReload < l.minReload) bad(`each reload must allow at least $${usdStr(l.minReload)}`);
+      if (maxPerReload < l.minPerReload)
+        bad(`each reload must allow at least $${usdCentsUp(l.minPerReload)}, fees included`);
       if (maxPerReload > l.perReload) bad(`each reload can be at most $${usdStr(l.perReload)}`);
       if (dailyCap < maxPerReload) bad('the daily cap must be at least the per-reload maximum');
       if (dailyCap > l.perAccountDay) bad(`the daily cap can be at most $${usdStr(l.perAccountDay)}`);

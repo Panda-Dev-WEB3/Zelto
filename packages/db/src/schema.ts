@@ -50,6 +50,10 @@ export const chainLogs = pgTable(
   (t) => [
     primaryKey({ columns: [t.chainId, t.txHash, t.logIndex] }),
     index('chain_logs_block_idx').on(t.chainId, t.blockNumber),
+    // Backfill of USDC transfers to accounts created after the transfer (risk deposits sync).
+    index('chain_logs_usdc_to_idx')
+      .on(sql`lower(${t.args}->>'to')`)
+      .where(sql`${t.contract} = 'usdc' and ${t.event} = 'Transfer'`),
   ],
 );
 
@@ -71,6 +75,9 @@ export const accounts = pgTable('accounts', {
   tier: smallint('tier').notNull().default(0),
   frozen: boolean('frozen').notNull().default(false),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  /** Country of the last authenticated web-app call (ISO 3166-1 alpha-2), for the keeper's region check (M9a). */
+  lastCountry: char('last_country', { length: 2 }),
+  lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
 });
 
 export const authChallenges = pgTable('auth_challenges', {
@@ -310,7 +317,7 @@ export const autoreloadRuns = pgTable(
 );
 
 /** Projection tables, in the order they are cleared before a rebuild (children first). */
-export const PROJECTION_TABLES = sql`fees, reload_orders, cashback_claims, cashback_epochs, stakes`;
+export const PROJECTION_TABLES = sql`fees, reload_orders, cashback_claims, cashback_epochs, stakes, deposits`;
 
 // ------------------------------------------------------------------ web app (M8a)
 
@@ -404,3 +411,83 @@ export const payments = pgTable(
     index('payments_to_idx').on(t.toAccountId, t.at),
   ],
 );
+
+// ------------------------------------------------------------------ risk controls (M9a, backend spec §8)
+
+export const RISK_KINDS = [
+  'deposit_hit', // USDC received from a listed address
+  'order_hit', // a reload order's own account address is listed
+  'velocity', // over the new-account or escrow day cap
+  'geo', // request from a blocked country
+  'hold_set', // operator put a hold
+  'hold_cleared', // operator cleared a hold
+  'list_update', // OFAC / exploit list refreshed (or kept after a failure)
+  'check', // operator looked an address up
+] as const;
+export const RISK_ACTIONS = ['hold', 'refused', 'skipped', 'allowed', 'cleared'] as const;
+
+/** Screening lists: lowercase 0x addresses, one row per (address, list). */
+export const screenList = pgTable(
+  'screen_list',
+  {
+    address: text('address').notNull(),
+    source: text('source').notNull(), // 'ofac' | 'exploits' | a paid provider later
+    label: text('label').notNull(),
+    addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.address, t.source] })],
+);
+
+/** USDC received by Zelto accounts: projection of USDC Transfer logs (rebuildable). screened_at null = not yet. */
+export const deposits = pgTable(
+  'deposits',
+  {
+    tx: text('tx').notNull(),
+    logIndex: integer('log_index').notNull(),
+    accountId: uuid('account_id')
+      .notNull()
+      .references(() => accounts.id),
+    fromAddr: text('from_addr').notNull(),
+    amount: usdc('amount').notNull(),
+    block: bigint('block', { mode: 'bigint' }).notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull(),
+    screenedAt: timestamp('screened_at', { withTimezone: true }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.tx, t.logIndex] }),
+    index('deposits_from_idx').on(t.fromAddr),
+    index('deposits_unscreened_idx').on(t.screenedAt),
+  ],
+);
+
+/** Every risk decision worth keeping: hits, refusals, holds, list updates, operator checks. */
+export const riskEvents = pgTable(
+  'risk_events',
+  {
+    id: bigserial('id', { mode: 'bigint' }).primaryKey(),
+    accountId: uuid('account_id').references(() => accounts.id),
+    kind: text('kind', { enum: RISK_KINDS }).notNull(),
+    detail: jsonb('detail').notNull(),
+    action: text('action', { enum: RISK_ACTIONS }).notNull(),
+    at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    index('risk_events_account_idx').on(t.accountId, t.at),
+    // One deposit_hit per deposit (tx, logIndex), even with concurrent screening passes.
+    uniqueIndex('risk_events_deposit_hit_uq')
+      .on(sql`(${t.detail}->>'tx')`, sql`(${t.detail}->>'logIndex')`)
+      .where(sql`${t.kind} = 'deposit_hit'`),
+  ],
+);
+
+/** Reload holds: one row per account; cleared_at set = lifted (by an operator only). */
+export const riskHolds = pgTable('risk_holds', {
+  accountId: uuid('account_id')
+    .primaryKey()
+    .references(() => accounts.id),
+  reason: text('reason').notNull(),
+  eventId: bigint('event_id', { mode: 'bigint' }).references(() => riskEvents.id),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  clearedAt: timestamp('cleared_at', { withTimezone: true }),
+  clearedNote: text('cleared_note'),
+});

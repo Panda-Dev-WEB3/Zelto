@@ -233,6 +233,8 @@ export class Filler {
   /** completed -> filled | review (credit landed but the fill missed the deadline) */
   private async fill(t: typeof cardTopups.$inferSelect, o: Order) {
     if (!t.providerTxId) return;
+    // A fill sent by a filler that crashed before recording it: the chain (via the indexer) already shows it.
+    if (o.status === 'filled') return this.set(o.id, { status: 'filled', note: 'fill seen on chain' });
     if (this.timeLeft(o) <= 0) {
       return this.set(o.id, {
         status: 'review',

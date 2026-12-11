@@ -16,3 +16,5 @@ lcov.info
 apps/web/site/dashboard/*.js
 apps/web/site/dashboard/*.css
 apps/web/site/dashboard/index.html
+# Local data: the DB-IP MMDB from bun run risk:geo-update
+/data/

@@ -5,6 +5,7 @@ import type { ZeltoDeployment } from '@zelto/chain';
 import type { InvoicePayer } from '@zelto/filler';
 import type { Address, Chain, PublicClient, Transport } from 'viem';
 import type { AuthConfig } from './auth';
+import { countryOf, type RiskServices, touchSeen } from './risk';
 
 /** What the web-app procedures need beyond auth: the chain, the bundler, the card supplier. */
 export type ApiServices = {
@@ -25,6 +26,8 @@ export type ApiServices = {
   keeperSecret?: Uint8Array;
   /** Public testnet guard: below `minWei` on the relayer that pays gas, new operations are refused. */
   relayerFloor?: { address: Address; minWei: bigint };
+  /** Region check (M9a): IP -> country and the blocked countries. Without it every IP is allowed. */
+  risk?: RiskServices;
 };
 
 export type Context = {
@@ -33,6 +36,8 @@ export type Context = {
   /** Credential id of the passkey the session signed in with (null: SIWE session or none). */
   passkey?: string | null;
   svc?: ApiServices;
+  /** Client IP (nginx X-Real-IP, only when the app trusts its proxy); null when unknown. */
+  ip?: string | null;
 };
 
 export const t = initTRPC.context<Context>().create();
@@ -48,4 +53,11 @@ const needSvc = <C extends Context>(ctx: C) => {
   return { ...ctx, svc: ctx.svc };
 };
 export const withSvc = t.procedure.use(({ ctx, next }) => next({ ctx: needSvc(ctx) }));
-export const authedSvc = authed.use(({ ctx, next }) => next({ ctx: needSvc(ctx) }));
+export const authedSvc = authed.use(async ({ ctx, next }) => {
+  const c = needSvc(ctx);
+  // Last country and time for the keeper's region check (M9a); never fails the call.
+  await touchSeen(c.auth.db, c.account, countryOf(c.svc, c.ip), c.auth.now?.() ?? new Date()).catch((e) =>
+    console.error('[api] last seen:', e),
+  );
+  return next({ ctx: c });
+});

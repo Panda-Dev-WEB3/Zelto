@@ -12,6 +12,8 @@
  *   FILLER_MARGIN_MS              time left before the escrow deadline to start a top-up (default 120000: the
  *                                 testnet escrow gives 5 minutes)
  *   KEEPER_INTERVAL_MS (default 60000), CASHBACK_INTERVAL_MS (default 3600000)
+ *   RISK_BLOCKED_COUNTRIES (default CU,IR,KP,SY,RU,BY), RISK_SCREEN_INTERVAL_MS (default 30000)
+ * Risk (M9a): deposit screening every 30 s, OFAC + exploits.json daily, filler risk hook, keeper risk controls.
  */
 import { SelfBundler } from '@zelto/account';
 import { IzipayClient } from '@zelto/cards';
@@ -27,6 +29,8 @@ import { cashbackEpochs, connect } from '@zelto/db';
 import { runMigrations } from '@zelto/db/migrate';
 import { Filler, sandboxPayer, viemEscrow } from '@zelto/filler';
 import { Keeper } from '@zelto/keeper';
+import { listScreener, parseBlocked, viemEscrowReads } from '@zelto/risk';
+import { fillerRiskCheck, keeperRisk, startScreening } from '@zelto/risk-ops';
 import { eq } from 'drizzle-orm';
 import {
   type Address,
@@ -47,6 +51,7 @@ const need = (k: string) => {
   return v;
 };
 
+const blocked = parseBlocked(env.RISK_BLOCKED_COUNTRIES); // throws at startup on an empty or malformed list
 const rpc = env.ROBINHOOD_TESTNET_RPC_URL ?? ROBINHOOD_TESTNET_RPC;
 const chain = withRpc(robinhoodTestnet, rpc);
 const publicClient = createPublicClient({ chain, transport: http(rpc) });
@@ -72,6 +77,17 @@ if (!d.autoReloadPolicy) throw new Error('deployment has no autoReloadPolicy');
 
 await runMigrations();
 const { db } = connect();
+const screener = listScreener(db);
+const riskEvery = Number(env.RISK_SCREEN_INTERVAL_MS ?? 30_000);
+if (!(Number.isFinite(riskEvery) && riskEvery > 0))
+  console.log(`[risk] RISK_SCREEN_INTERVAL_MS is not a positive number; using 30000`);
+startScreening({
+  db,
+  screener,
+  log: log('risk'),
+  onError: (e) => console.error('[risk]', e),
+  everyMs: Number.isFinite(riskEvery) && riskEvery > 0 ? riskEvery : 30_000,
+});
 const izipay = new IzipayClient({
   baseUrl: need('IZIPAY_BASE_URL'),
   apiKey: need('IZIPAY_API_KEY'),
@@ -82,7 +98,11 @@ const onError = (job: string) => (e: unknown) => console.error(`[${job}]`, e);
 
 const filler = new Filler(
   { db, izipay, payer: sandboxPayer(izipay), escrow: viemEscrow(publicClient, relayer, d.reloadEscrow) },
-  { marginMs: Number(env.FILLER_MARGIN_MS ?? 120_000), log: log('filler') },
+  {
+    marginMs: Number(env.FILLER_MARGIN_MS ?? 120_000),
+    log: log('filler'),
+    risk: fillerRiskCheck({ db, screener, log: log('risk') }),
+  },
 );
 filler.run(500, onError('filler'));
 
@@ -99,7 +119,14 @@ const keeper = new Keeper(
       autoReloadPolicy: d.autoReloadPolicy as Address,
     },
   },
-  { log: log('keeper') },
+  {
+    log: log('keeper'),
+    risk: keeperRisk({
+      db,
+      escrow: viemEscrowReads(publicClient, d.reloadEscrow),
+      blocked,
+    }),
+  },
 );
 keeper.run(Number(env.KEEPER_INTERVAL_MS ?? 60_000), onError('keeper'));
 
@@ -126,5 +153,5 @@ await tick();
 setInterval(tick, Number(env.CASHBACK_INTERVAL_MS ?? 3_600_000));
 
 console.log(
-  `[worker] filler, keeper and cashback running for ${relayer.account.address} on chain ${d.chainId}`,
+  `[worker] filler, keeper, cashback and risk screening running for ${relayer.account.address} on chain ${d.chainId}`,
 );

@@ -1,4 +1,5 @@
-import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import type { PgDatabase } from 'drizzle-orm/pg-core';
+import { drizzle, type PostgresJsDatabase, type PostgresJsQueryResultHKT } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 import * as schema from './schema';
 
@@ -6,6 +7,8 @@ export * from './schema';
 export { schema };
 
 export type Db = PostgresJsDatabase<typeof schema>;
+/** A database or an open transaction: for helpers that must work inside either. */
+export type DbOrTx = PgDatabase<PostgresJsQueryResultHKT, typeof schema>;
 
 export const LOCAL_DATABASE_URL = 'postgres://zelto:zelto@127.0.0.1:54329/zelto';
 
